@@ -10,7 +10,9 @@ use App\Domains\Transaction\Models\TransactionLine;
 use App\Models\User;
 use Database\Seeders\ProfileWorkspaceDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
+use Modules\Plan\Entities\FieldValue;
 use Modules\Plan\Entities\Plan;
 use Modules\Plan\Entities\PlanItem;
 use Modules\Plan\Entities\PlanTypes;
@@ -29,6 +31,28 @@ class ProfileWorkspacePersistenceTest extends TestCase
         $this->app->instance('env', 'local');
         $this->actingAs((new User)->forceFill(['id' => 980001, 'current_team_id' => 980001]));
         $this->profile = LogerProfile::create(['team_id' => 980001, 'user_id' => 980001, 'name' => 'Workspace test']);
+    }
+
+    private function spend(LogerProfile $profile, int $categoryId, string $description, string $date): TransactionLine
+    {
+        $transaction = (new Transaction)->forceFill(['team_id' => $profile->team_id, 'user_id' => $profile->user_id, 'category_id' => $categoryId, 'account_id' => 1001, 'currency_code' => 'DOP', 'date' => $date, 'description' => $description, 'direction' => 'credit', 'status' => Transaction::STATUS_VERIFIED, 'total' => 25]);
+        $transaction->save();
+        $line = (new TransactionLine)->forceFill(['transaction_id' => $transaction->id, 'team_id' => $profile->team_id, 'user_id' => $profile->user_id, 'category_id' => $categoryId, 'account_id' => 1001, 'date' => $date, 'concept' => $description, 'index' => 0, 'anchor' => 1, 'type' => -1, 'amount' => 25]);
+        $line->save();
+
+        return $line;
+    }
+
+    /** @param  array<int, string>  $items */
+    private function trip(Plan $list, string $completedAt, string $total, array $items): void
+    {
+        $id = (string) Str::uuid();
+        $field = $list->findOrCreateField(['name' => 'shopping_visit_'.$id, 'title' => 'Revisión de compra', 'type' => 'text']);
+        (new FieldValue)->forceFill([
+            'field_id' => $field->id, 'entity_id' => $list->id, 'entity_type' => Plan::class, 'team_id' => $list->team_id, 'user_id' => $list->user_id,
+            'resource' => 'plan', 'field_name' => 'shopping_visit_'.$id, 'field_title' => 'Revisión de compra',
+            'value' => json_encode(['id' => $id, 'completed_at' => $completedAt, 'total' => $total, 'currency' => 'DOP', 'purchased_items' => array_map(fn ($title) => ['title' => $title], $items)]),
+        ])->save();
     }
 
     private function path(string $suffix): string
@@ -113,13 +137,13 @@ class ProfileWorkspacePersistenceTest extends TestCase
         $service = app(ProfileWorkspaceService::class);
         $snapshot = $service->snapshot($demo);
         $categoryId = $snapshot['categories'][0]['id'];
-        $transaction = (new Transaction)->forceFill(['team_id' => $demo->team_id, 'user_id' => $demo->user_id, 'category_id' => $categoryId, 'account_id' => 1001, 'currency_code' => 'DOP', 'date' => '2026-04-19', 'description' => 'School materials', 'direction' => 'credit', 'status' => Transaction::STATUS_VERIFIED, 'total' => 25]);
-        $transaction->save();
-        $line = (new TransactionLine)->forceFill(['transaction_id' => $transaction->id, 'team_id' => $demo->team_id, 'user_id' => $demo->user_id, 'category_id' => $categoryId, 'account_id' => 1001, 'date' => '2026-04-19', 'concept' => 'Materials', 'index' => 0, 'anchor' => 1, 'type' => -1, 'amount' => 25]);
-        $line->save();
+        $this->travelTo('2026-11-20 10:00:00');
+        $line = $this->spend($demo, $categoryId, 'School materials', '2026-11-19');
+        $this->spend($demo, $categoryId, 'Last month uniform', '2026-10-30');
         $transactions = $service->snapshot($demo)['transactions'];
         $this->assertCount(1, $transactions);
         $this->assertSame('School materials', $transactions[0]['name']);
+        $this->assertSame('2026-11-19', $transactions[0]['date']);
         $this->assertSame(-25.0, $transactions[0]['amount']);
         $options = $service->snapshot($demo)['availableLinks'];
         $selections = collect($options)->where('linked', true)->map(fn ($option) => ['type' => $option['type'], 'id' => $option['id']])->values()->all();
@@ -144,6 +168,21 @@ class ProfileWorkspacePersistenceTest extends TestCase
         $this->assertSame(['label' => 'Lista de compras', 'section' => 'shopping'], collect($options->get('plan:'.$list->id))->only(['label', 'section'])->all());
         $this->assertSame(['label' => 'Tablero o lista', 'section' => 'boards'], collect($options->get('plan:'.$board->id))->only(['label', 'section'])->all());
         $this->assertSame('tracking', $options->get('occurrence:'.$occurrence->id)['section']);
+    }
+
+    public function test_the_profile_shows_the_finished_trips_of_its_shopping_lists(): void
+    {
+        $list = (new Plan)->forceFill(['team_id' => 980001, 'user_id' => 980001, 'name' => 'Diana', 'plan_type_name' => PlanTypes::SHOPPING_LIST]);
+        $list->save();
+        app(ProfileWorkspaceService::class)->link($this->profile, $list, 'plan');
+        $this->trip($list, '2026-11-02T14:00:00+00:00', '3245.24', ['Leche', 'Pan', 'Guineo']);
+        $this->trip($list, '2026-11-09T15:00:00+00:00', '4625.74', ['Yuca']);
+
+        $trips = app(ProfileWorkspaceService::class)->snapshot($this->profile->fresh())['trips'];
+
+        $this->assertCount(2, $trips);
+        $this->assertSame(['list' => 'Diana', 'date' => '2026-11-09', 'items' => 1, 'total' => 4625.74], collect($trips[0])->only(['list', 'date', 'items', 'total'])->all());
+        $this->assertSame(3, $trips[1]['items']);
     }
 
     public function test_notebooks_persist_under_their_folder_and_pages_stay_in_their_notebook(): void
