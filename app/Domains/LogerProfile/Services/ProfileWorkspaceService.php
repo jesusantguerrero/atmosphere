@@ -11,6 +11,7 @@ use App\Domains\LogerProfile\Models\LogerProfileEntity;
 use App\Domains\Transaction\Models\Transaction;
 use App\Domains\Transaction\Models\TransactionLine;
 use App\Models\Account;
+use App\Services\ShoppingListReviewService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -25,6 +26,9 @@ class ProfileWorkspaceService
     /**
      * What the web link picker offers (and saveLinks replaces).
      */
+    /** The latest finished shopping trips of the linked lists shown in the profile. */
+    private const RECENT_TRIPS = 10;
+
     public const TYPES = ['category' => Category::class, 'plan' => Plan::class, 'occurrence' => Occurrence::class, 'task' => PlanItem::class, 'account' => Account::class];
 
     /**
@@ -301,6 +305,14 @@ class ProfileWorkspaceService
             ])->values(),
         ])->values();
         $purchases = $plans->filter(fn ($plan) => $plan->plan_type_name === PlanTypes::SHOPPING_LIST)->flatMap(fn ($plan) => $plan->stages->flatMap(fn ($stage) => $stage->items->where('team_id', $profile->team_id)->map(fn ($item) => ['id' => $item->id, 'name' => $item->title, 'detail' => $this->page($item)['body'], 'done' => (bool) $item->is_done, 'list_id' => $plan->id, 'list' => $plan->name])))->values();
+        $trips = $plans->filter(fn ($plan) => $plan->plan_type_name === PlanTypes::SHOPPING_LIST)
+            ->flatMap(fn ($plan) => collect(app(ShoppingListReviewService::class)->visits($plan))->map(fn (array $visit) => [
+                'id' => $visit['id'], 'list_id' => $plan->id, 'list' => $plan->name,
+                'date' => Carbon::parse($visit['completed_at'])->setTimezone(config('app.timezone'))->toDateString(),
+                'store' => $visit['payee']['name'] ?? null, 'items' => count($visit['purchased_items'] ?? []),
+                'total' => round((float) ($visit['total'] ?? 0), 2), 'currency' => $visit['currency'] ?? null,
+            ]))
+            ->sortByDesc('date')->take(self::RECENT_TRIPS)->values();
         $occurrences = Occurrence::query()->where('team_id', $profile->team_id)->whereIn('id', $ids(Occurrence::class))->get()->map(fn ($item) => [
             'id' => $item->id, 'name' => $item->name, 'detail' => $item->last_date ? 'Último registro: '.$item->last_date->format('d/m/Y') : 'Sin registros todavía',
             'checked' => collect($item->log ?? [])->contains(fn ($date) => Carbon::parse($date)->isToday()),
@@ -316,9 +328,10 @@ class ProfileWorkspaceService
         $transactions = TransactionLine::query()->setEagerLoads([])->join('transactions', 'transactions.id', '=', 'transaction_lines.transaction_id')
             ->where('transaction_lines.team_id', $profile->team_id)->where('transactions.team_id', $profile->team_id)
             ->whereIn('transaction_lines.category_id', $categoryIds)->where('transactions.status', Transaction::STATUS_VERIFIED)->whereNull('transactions.deleted_at')
+            ->whereBetween('transaction_lines.date', [now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString()])
             ->orderByDesc('transaction_lines.date')->orderByDesc('transaction_lines.id')->limit(20)
             ->get(['transaction_lines.id', 'transaction_lines.category_id', 'transaction_lines.amount', 'transaction_lines.type', 'transactions.description', 'transactions.date', 'transactions.currency_code'])
-            ->map(fn ($line) => ['id' => $line->id, 'name' => $line->getRawOriginal('description'), 'date' => $line->date, 'amount' => (float) $line->amount * (int) $line->type, 'currency' => $line->currency_code, 'category' => $allCategories->find($line->category_id)?->name]);
+            ->map(fn ($line) => ['id' => $line->id, 'name' => $line->getRawOriginal('description'), 'date' => substr((string) $line->getRawOriginal('date'), 0, 10), 'amount' => (float) $line->amount * (int) $line->type, 'currency' => $line->currency_code, 'category' => $allCategories->find($line->category_id)?->name]);
         $accounts = Account::query()->setEagerLoads([])->where('team_id', $profile->team_id)->whereIn('id', $ids(Account::class))->orderBy('index')->orderBy('id')->get()
             ->map(fn (Account $account) => ['id' => $account->id, 'name' => $account->name, 'current_balance' => round((float) $account->balance, 2), 'currency_code' => $account->currency_code, 'closed_at' => $account->closed_at]);
         $options = [];
@@ -338,7 +351,7 @@ class ProfileWorkspaceService
         }
 
         return [
-            'boards' => $boards, 'purchases' => $purchases, 'occurrences' => $occurrences->values(),
+            'boards' => $boards, 'purchases' => $purchases, 'trips' => $trips, 'occurrences' => $occurrences->values(),
             'categories' => $categories->map(fn ($category) => ['id' => $category->id, 'name' => $category->name, 'assigned' => (float) ($months->get($category->id)?->budgeted ?? 0), 'available' => (float) ($months->get($category->id)?->available ?? 0)])->values(),
             'categoryGroup' => $allCategories->whereIn('id', $ids(Category::class))->pluck('name')->implode(', '),
             'transactions' => $transactions, 'month' => now()->format('Y-m'),
