@@ -7,6 +7,7 @@ use App\Domains\Transaction\Models\Transaction;
 use App\Events\ShoppingListItemUpdated;
 use App\Mcp\Servers\LogerServer;
 use App\Mcp\Tools\ListShoppingTripsTool;
+use App\Mcp\Tools\UpdateShoppingTripTool;
 use App\Models\Account;
 use App\Models\User;
 use App\Providers\PassportServiceProvider;
@@ -84,9 +85,54 @@ class McpShoppingTripsTest extends TestCase
         $this->server()->tool(ListShoppingTripsTool::class)->assertOk()->assertSee('"trips":[]');
     }
 
-    private function server(): mixed
+    public function test_a_trip_is_corrected_from_its_receipt_and_linked_to_its_charge(): void
     {
-        return LogerServer::actingAs($this->user->withAccessToken(new AccessToken(['oauth_user_id' => $this->user->id, 'oauth_scopes' => [PassportServiceProvider::READ_SCOPE]])));
+        Carbon::setTestNow('2026-11-28 19:30:00');
+        $visit = $this->trip(['Leche', 'Pan'], '6000');
+        $charge = $this->charge(4752.63, '2026-11-25');
+        Carbon::setTestNow('2026-11-29 12:00:00');
+
+        $this->server()->tool(ListShoppingTripsTool::class)->assertOk()->assertSee('"trip_id":"'.$visit['id'].'"');
+        $this->server(write: true)->tool(UpdateShoppingTripTool::class, ['trip_id' => $visit['id'], 'total' => 4752.63, 'date' => '2026-11-25', 'transaction_id' => $charge->id])->assertOk()
+            ->assertSee(['"date":"2026-11-25"', '"total":4752.63', '"transaction_id":'.$charge->id, '"transaction_date":"2026-11-25"', '"items":["Leche","Pan"]']);
+
+        $stored = app(ShoppingListReviewService::class)->visit($this->plan, $visit['id']);
+        $this->assertSame('4752.63', $stored['total']);
+        $this->assertSame('2026-11-25 15:30', Carbon::parse($stored['completed_at'])->setTimezone('America/Santo_Domingo')->format('Y-m-d H:i'));
+
+        $this->server(write: true)->tool(UpdateShoppingTripTool::class, ['trip_id' => $visit['id'], 'transaction_id' => null, 'note' => 'Recibo de Diana'])->assertOk()
+            ->assertSee(['"transaction_id":null', '"note":"Recibo de Diana"', '"total":4752.63']);
+    }
+
+    public function test_a_trip_is_not_changed_without_write_access_or_with_another_households_ids(): void
+    {
+        Carbon::setTestNow('2026-11-26 15:00:00');
+        $visit = $this->trip(['Leche'], '900');
+        $paidElsewhere = $this->trip(['Pan'], '300');
+        $charge = $this->charge(300, '2026-11-26');
+        app(ShoppingListReviewService::class)->linkVisit($this->plan, $paidElsewhere['id'], $charge->id);
+        [$me, $myList] = [$this->user, $this->plan];
+        $this->user = User::factory()->withPersonalTeam()->create();
+        $this->plan = app(PlanService::class)->createPlanBoard($this->user->currentTeam, PlanTypes::SHOPPING_LIST, 'Ajena');
+        $strangerTrip = $this->trip(['Avena'], '450');
+        $strangerCharge = $this->charge(450, '2026-11-26');
+        [$this->user, $this->plan] = [$me, $myList];
+
+        $this->server()->tool(UpdateShoppingTripTool::class, ['trip_id' => $visit['id'], 'total' => 1])->assertHasErrors(['read-only']);
+        $this->server(write: true)->tool(UpdateShoppingTripTool::class, ['trip_id' => $strangerTrip['id'], 'total' => 1])->assertHasErrors(['not in this household']);
+        $this->server(write: true)->tool(UpdateShoppingTripTool::class, ['trip_id' => $visit['id'], 'transaction_id' => $strangerCharge->id])->assertHasErrors(['transaction is not in this household']);
+        $this->server(write: true)->tool(UpdateShoppingTripTool::class, ['trip_id' => $visit['id'], 'transaction_id' => $charge->id])->assertHasErrors(['already paid for another trip']);
+        $this->server(write: true)->tool(UpdateShoppingTripTool::class, ['trip_id' => $visit['id']])->assertHasErrors(['Nothing to change']);
+
+        $this->assertSame('900.00', app(ShoppingListReviewService::class)->visit($this->plan, $visit['id'])['total']);
+        $this->assertArrayNotHasKey('transaction_id', app(ShoppingListReviewService::class)->visit($this->plan, $visit['id']));
+    }
+
+    private function server(bool $write = false): mixed
+    {
+        $scopes = $write ? [PassportServiceProvider::READ_SCOPE, PassportServiceProvider::WRITE_SCOPE] : [PassportServiceProvider::READ_SCOPE];
+
+        return LogerServer::actingAs($this->user->withAccessToken(new AccessToken(['oauth_user_id' => $this->user->id, 'oauth_scopes' => $scopes])));
     }
 
     /**

@@ -102,7 +102,7 @@ class ShoppingVisitLinker
     }
 
     /** @return Collection<int, int> The transactions that already paid for a trip. */
-    private function linkedTransactionIds(int $teamId): Collection
+    public function linkedTransactionIds(int $teamId): Collection
     {
         return $this->visitRows($teamId)->pluck('visit.transaction_id')->filter()->map(fn ($id) => (int) $id)->values();
     }

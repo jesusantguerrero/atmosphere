@@ -7,6 +7,7 @@ use App\Domains\Transaction\Models\Transaction;
 use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\ShoppingListReady;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Insane\Journal\Models\Core\Payee;
 use Modules\Plan\Entities\FieldValue;
@@ -204,6 +205,42 @@ class ShoppingListReviewService
             $this->store($plan, $visit, $field);
 
             return $visit;
+        });
+    }
+
+    /**
+     * Corrects a finished trip from its receipt: the total paid, the day it was paid (keeping the time of day, in the
+     * household time zone), the note and the charge that paid for it (null unlinks it). Only the given keys change.
+     *
+     * @param  array{total?: float|string, date?: string, note?: string|null, transaction_id?: int|null}  $changes
+     * @return array<string, mixed>
+     */
+    public function correctVisit(Plan $plan, string $sessionId, array $changes, string $timezone): array
+    {
+        return $plan->getConnection()->transaction(function () use ($plan, $sessionId, $changes, $timezone) {
+            Plan::query()->whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            $field = 'shopping_visit_'.$sessionId;
+            $visit = $this->sessionField($plan, $field);
+            abort_if(! $visit, 404);
+            if (array_key_exists('total', $changes)) {
+                $visit['total'] = number_format((float) $changes['total'], 2, '.', '');
+            }
+            if (array_key_exists('date', $changes)) {
+                $visit['completed_at'] = Carbon::parse($visit['completed_at'])->setTimezone($timezone)->setDateFrom(Carbon::createFromFormat('Y-m-d', $changes['date'], $timezone))->toIso8601String();
+            }
+            if (array_key_exists('note', $changes)) {
+                $visit['note'] = trim($changes['note'] ?? '');
+            }
+            if (array_key_exists('transaction_id', $changes)) {
+                if ($changes['transaction_id'] === null) {
+                    unset($visit['transaction_id']);
+                } else {
+                    $visit['transaction_id'] = (int) $changes['transaction_id'];
+                }
+            }
+            $this->store($plan, $visit, $field);
+
+            return $this->decorate($plan->team_id, [$visit])[0];
         });
     }
 

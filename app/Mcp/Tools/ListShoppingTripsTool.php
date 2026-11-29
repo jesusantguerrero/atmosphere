@@ -19,7 +19,7 @@ use Modules\Plan\Entities\Plan;
 
 #[Title('Shopping trips')]
 #[Name('list_shopping_trips')]
-#[Description('The finished shopping trips of the household lists, newest first: the day, the list, the store, the total paid, what was bought and the transaction that paid for it once linked (transaction_id is what update_transaction expects). Use it to tell which supermarket charges were a list trip ("lo mío") and which were not.')]
+#[Description('The finished shopping trips of the household lists, newest first: the trip_id (what update_shopping_trip expects), the day, the list, the store, the total paid, what was bought and the transaction that paid for it once linked (transaction_id is what update_transaction expects). Use it to tell which supermarket charges were a list trip ("lo mío") and which were not.')]
 #[IsReadOnly]
 class ListShoppingTripsTool extends Tool
 {
@@ -58,19 +58,29 @@ class ListShoppingTripsTool extends Tool
         $lists = Plan::query()->where('team_id', $teamId)->whereIn('id', $rows->pluck('plan_id')->unique()->all())->pluck('name', 'id');
         $visits = app(ShoppingListReviewService::class)->decorate($teamId, $rows->pluck('visit')->all());
 
-        $trips = $rows->values()->map(fn (array $row, int $index) => [
-            'date' => $row['date'],
-            'list' => $lists->get($row['plan_id']),
-            'store' => $visits[$index]['payee']['name'] ?? null,
-            'total' => round((float) ($row['visit']['total'] ?? 0), 2),
-            'currency_code' => $row['visit']['currency'] ?? null,
-            'note' => ($row['visit']['note'] ?? '') ?: null,
-            'items' => collect($row['visit']['purchased_items'] ?? [])->pluck('title')->filter()->values()->all(),
-            'transaction_id' => $visits[$index]['transaction']['id'] ?? null,
-            'transaction_date' => isset($visits[$index]['transaction']) ? substr($visits[$index]['transaction']['date'], 0, 10) : null,
-        ]);
+        $trips = $rows->values()->map(fn (array $row, int $index) => self::present($visits[$index], $row['date'], $lists->get($row['plan_id'])));
 
         return Response::json(['from' => $start, 'to' => $end, 'total' => round($trips->sum('total'), 2), 'trips' => $trips]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $visit  A visit decorated by ShoppingListReviewService.
+     * @return array<string, mixed>
+     */
+    public static function present(array $visit, string $date, ?string $list): array
+    {
+        return [
+            'trip_id' => $visit['id'],
+            'date' => $date,
+            'list' => $list,
+            'store' => $visit['payee']['name'] ?? null,
+            'total' => round((float) ($visit['total'] ?? 0), 2),
+            'currency_code' => $visit['currency'] ?? null,
+            'note' => ($visit['note'] ?? '') ?: null,
+            'items' => collect($visit['purchased_items'] ?? [])->pluck('title')->filter()->values()->all(),
+            'transaction_id' => $visit['transaction']['id'] ?? null,
+            'transaction_date' => isset($visit['transaction']) ? substr($visit['transaction']['date'], 0, 10) : null,
+        ];
     }
 
     /**
