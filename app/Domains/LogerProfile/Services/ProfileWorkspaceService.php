@@ -11,6 +11,7 @@ use App\Domains\LogerProfile\Models\LogerProfileEntity;
 use App\Domains\Transaction\Models\Transaction;
 use App\Domains\Transaction\Models\TransactionLine;
 use App\Models\Account;
+use App\Models\Setting;
 use App\Services\ShoppingListReviewService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -355,6 +356,7 @@ class ProfileWorkspaceService
             'categories' => $categories->map(fn ($category) => ['id' => $category->id, 'name' => $category->name, 'assigned' => (float) ($months->get($category->id)?->budgeted ?? 0), 'available' => (float) ($months->get($category->id)?->available ?? 0)])->values(),
             'categoryGroup' => $allCategories->whereIn('id', $ids(Category::class))->pluck('name')->implode(', '),
             'transactions' => $transactions, 'month' => now()->format('Y-m'),
+            'currency' => strtoupper(trim((string) (Setting::getByTeam($profile->team_id)['team_primary_currency_code'] ?? ''))) ?: 'DOP',
             'accounts' => $accounts->values(),
             'connections' => ['finance' => count($categoryIds) > 0 || $accounts->isNotEmpty(), 'accounts' => $accounts->isNotEmpty(), 'shopping' => $plans->contains(fn ($plan) => $plan->plan_type_name === PlanTypes::SHOPPING_LIST), 'tracking' => $occurrences->isNotEmpty()],
             'availableLinks' => $options,
