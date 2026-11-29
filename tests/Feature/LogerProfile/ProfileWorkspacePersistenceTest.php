@@ -7,6 +7,7 @@ use App\Domains\LogerProfile\Models\LogerProfile;
 use App\Domains\LogerProfile\Services\ProfileWorkspaceService;
 use App\Domains\Transaction\Models\Transaction;
 use App\Domains\Transaction\Models\TransactionLine;
+use App\Models\Setting;
 use App\Models\User;
 use Database\Seeders\ProfileWorkspaceDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -145,6 +146,9 @@ class ProfileWorkspacePersistenceTest extends TestCase
         $this->assertSame('School materials', $transactions[0]['name']);
         $this->assertSame('2026-11-19', $transactions[0]['date']);
         $this->assertSame(-25.0, $transactions[0]['amount']);
+        $this->assertSame('DOP', $service->snapshot($demo)['currency']);
+        Setting::updateOrCreate(['team_id' => $demo->team_id, 'name' => 'team_primary_currency_code'], ['user_id' => $demo->user_id, 'value' => 'usd']);
+        $this->assertSame('USD', $service->snapshot($demo)['currency']);
         $options = $service->snapshot($demo)['availableLinks'];
         $selections = collect($options)->where('linked', true)->map(fn ($option) => ['type' => $option['type'], 'id' => $option['id']])->values()->all();
         $this->putJson('/loger-profiles/'.$demo->id.'/workspace/links', ['selections' => $selections])->assertOk();
