@@ -21,6 +21,7 @@ class GuardGuestAccess
      * Their own account, security, notifications and switching, joining or creating households.
      */
     const ACCOUNT_ROUTES = [
+        'guest.home',
         'teams.create',
         'teams.store',
         'api.timezones.index',
@@ -81,13 +82,16 @@ class GuardGuestAccess
         $reached = $this->profilesReached($route, (int) $team->id);
         $granted = $user->grantedProfileIds($team, $access);
 
-        abort_unless(
-            $this->opensToGuests($route) && ($reached === null ? $granted !== [] : array_intersect($reached, $granted) !== []),
-            403,
-            __('This has not been shared with you.')
-        );
+        if ($this->opensToGuests($route) && ($reached === null ? $granted !== [] : array_intersect($reached, $granted) !== [])) {
+            return $next($request);
+        }
 
-        return $next($request);
+        // A web page a guest cannot open (the dashboard they land on after signing in) sends them to theirs.
+        if ($request->isMethod('GET') && ! $request->expectsJson()) {
+            return redirect()->route('guest.home');
+        }
+
+        abort(403, __('This has not been shared with you.'));
     }
 
     /**

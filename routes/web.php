@@ -18,6 +18,7 @@ use App\Http\Controllers\Finance\FinanceTransactionController;
 use App\Http\Controllers\Finance\FinanceTrendController;
 use App\Http\Controllers\Finance\FinancialOverviewController;
 use App\Http\Controllers\Finance\PayeeManagerController;
+use App\Http\Controllers\GuestHomeController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\NextPaymentsController;
 use App\Http\Controllers\ProfileSettingsController;
@@ -260,6 +261,8 @@ Route::middleware(['auth:sanctum', 'atmosphere.teamed', 'verified'])->group(func
     ***************************************************************************************/
 
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    // A guest's landing on the web: what was shared with them is in the app.
+    Route::get('/guest', GuestHomeController::class)->name('guest.home');
     // /today merged into /dashboard — its Due Today + Upcoming widgets now render
     // in the dashboard side column. Route preserved as a redirect so old bookmarks,
     // notification links, and external integrations don't 404. `today` name kept so

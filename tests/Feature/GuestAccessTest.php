@@ -78,6 +78,20 @@ class GuestAccessTest extends TestCase
         $this->assertSame([], $leaks);
     }
 
+    public function test_a_guest_signing_in_on_the_web_lands_on_their_page_instead_of_a_403(): void
+    {
+        [$owner, $guest, $team] = $this->household();
+        $profile = LogerProfile::create(['team_id' => $team->id, 'user_id' => $owner->id, 'name' => 'Dianita']);
+        $this->grant($guest, $team, $profile, TeamMemberGrant::ACCESS_READ);
+
+        $this->actingAs($guest)->get('/dashboard')->assertRedirect(route('guest.home'));
+        $this->actingAs($guest)->getJson('/dashboard')->assertForbidden();
+        $this->actingAs($guest)->get(route('guest.home'))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Guest/Home')->where('household', $team->name)->where('owner', $owner->name)->where('profiles', ['Dianita']));
+
+        $this->actingAs($owner)->get(route('guest.home'))->assertRedirect(route('dashboard'));
+    }
+
     public function test_a_guest_keeps_account_self_service_and_owners_are_untouched(): void
     {
         [$owner, $guest] = $this->household();
