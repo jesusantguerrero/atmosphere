@@ -6,6 +6,7 @@ use App\Mcp\Tools\AddPlannerItemsTool;
 use App\Mcp\Tools\CreateBudgetCategoryTool;
 use App\Mcp\Tools\CreatePlannedTransactionTool;
 use App\Mcp\Tools\CreateTransactionTool;
+use App\Mcp\Tools\DeleteTransactionTool;
 use App\Mcp\Tools\GetMonthBriefTool;
 use App\Mcp\Tools\GetSpendingByCategoryTool;
 use App\Mcp\Tools\GetUpcomingPaymentsTool;
@@ -26,7 +27,7 @@ use Laravel\Mcp\Server\Attributes\Version;
 
 #[Name('Loger')]
 #[Version('1.0.0')]
-#[Instructions('Personal finance of the token owner\'s current household in Loger. Amounts are in the household primary currency (usually DOP, written RD$) unless an account says otherwise; months are YYYY-MM and dates YYYY-MM-DD in the household time zone. Prefer get_month_brief for "¿cómo voy?" questions and get_spending_by_category for a single category. Before create_transaction or mark_payment_paid, resolve names to ids with list_accounts_and_categories or get_upcoming_payments, and confirm the amount, account and category with the user. Before update_transaction, find the transaction with list_transactions, show the user how it is and how it will be, and wait for their confirmation. Before update_budget_target, find the target with list_budget_targets, confirm the current and the new amount (or day) with the user, and never use mark_payment_paid to fix a reminder whose payment is already recorded. Before create_planned_transaction, confirm the description, amount, account, first date and recurrence (e.g. every 4 weeks) with the user, then show the next dates it returns. To tell which supermarket charges were a shopping list trip, compare list_shopping_trips with list_transactions. Before update_shopping_trip, show the user the trip as it is and as it will be and wait for their confirmation. Before create_budget_category, confirm the name and the group with the user. Call merge_budget_categories without token first, show the preview and wait for the user to confirm before sending the token. Transactions cannot be deleted from here. For add_planner_items and import_bank_statement, read the shared document yourself, show the extracted list and confirm it (and which account) before calling.')]
+#[Instructions('Personal finance of the token owner\'s current household in Loger. Amounts are in the household primary currency (usually DOP, written RD$) unless an account says otherwise; months are YYYY-MM and dates YYYY-MM-DD in the household time zone. Prefer get_month_brief for "¿cómo voy?" questions and get_spending_by_category for a single category. Before create_transaction or mark_payment_paid, resolve names to ids with list_accounts_and_categories or get_upcoming_payments, and confirm the amount, account and category with the user. Before update_transaction, find the transaction with list_transactions, show the user how it is and how it will be, and wait for their confirmation. Before update_budget_target, find the target with list_budget_targets, confirm the current and the new amount (or day) with the user, and never use mark_payment_paid to fix a reminder whose payment is already recorded. Before create_planned_transaction, confirm the description, amount, account, first date and recurrence (e.g. every 4 weeks) with the user, then show the next dates it returns. To tell which supermarket charges were a shopping list trip, compare list_shopping_trips with list_transactions. Before update_shopping_trip, show the user the trip as it is and as it will be and wait for their confirmation. Before create_budget_category, confirm the name and the group with the user. Call merge_budget_categories without token first, show the preview and wait for the user to confirm before sending the token. Call delete_transaction without token first, show the preview and wait for the user to confirm before sending the token; it cannot be undone. For add_planner_items and import_bank_statement, read the shared document yourself, show the extracted list and confirm it (and which account) before calling.')]
 class LogerServer extends Server
 {
     /** Every tool fits in one tools/list page, so a client that does not follow the cursor still sees them all. */
@@ -42,6 +43,7 @@ class LogerServer extends Server
         UpdateShoppingTripTool::class,
         CreateTransactionTool::class,
         UpdateTransactionTool::class,
+        DeleteTransactionTool::class,
         CreatePlannedTransactionTool::class,
         MarkPaymentPaidTool::class,
         ListBudgetTargetsTool::class,
