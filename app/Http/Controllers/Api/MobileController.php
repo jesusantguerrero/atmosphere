@@ -23,7 +23,6 @@ use App\Domains\Journal\Actions\AccountUpdate;
 use App\Domains\Journal\Actions\TransactionDelete;
 use App\Domains\Journal\Actions\TransactionUpdate;
 use App\Domains\LogerProfile\Models\LogerProfile;
-use App\Domains\LogerProfile\Models\LogerProfileEntity;
 use App\Domains\LogerProfile\Services\ProfileWorkspaceService;
 use App\Domains\Meal\Models\Meal;
 use App\Domains\Meal\Models\MealPlan;
@@ -53,6 +52,7 @@ use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\TeamMemberGrant;
 use App\Models\User;
+use App\Services\ShoppingListItems;
 use App\Services\ShoppingListReviewService;
 use App\Services\ShoppingVisitLinker;
 use Illuminate\Database\Eloquent\Builder;
@@ -67,7 +67,6 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
-use Illuminate\Validation\ValidationException;
 use Insane\Journal\Events\TransactionCreated;
 use Insane\Journal\Models\Accounting\Reconciliation;
 use Insane\Journal\Models\Accounting\ReconciliationEntry;
@@ -2053,7 +2052,7 @@ class MobileController extends Controller
     {
         $user = $request->user();
         $teamId = $user->current_team_id;
-        $guestListIds = $this->guestShoppingListIds($request);
+        $guestListIds = app(ShoppingListItems::class)->guestListIds($user);
 
         $requestedId = $request->query('plan');
         $plan = null;
@@ -2244,47 +2243,15 @@ class MobileController extends Controller
     }
 
     /**
-     * Update a shopping item (move to another stage, rename).
-     */
-    /**
      * Rename an item, change its category, or move it to another list of the team (`plan_id`): it lands in the
      * first stage of the destination, or in `stage_id` when that is given.
      */
-    public function updateShoppingItem(UpdateShoppingItemRequest $request, Plan $plan, PlanItem $item, ShoppingListReviewService $reviews): JsonResponse
+    public function updateShoppingItem(UpdateShoppingItemRequest $request, Plan $plan, PlanItem $item, ShoppingListItems $items): JsonResponse
     {
         abort_if((int) $plan->team_id !== (int) $request->user()->current_team_id, 403);
         abort_if($item->stage?->plan_id !== $plan->id, 404);
 
-        $data = $request->validated();
-        $destination = isset($data['plan_id']) && (int) $data['plan_id'] !== $plan->id ? Plan::findOrFail($data['plan_id']) : $plan;
-        $guestListIds = $this->guestShoppingListIds($request);
-        abort_if($guestListIds !== null && ! in_array($destination->id, $guestListIds, true), 403, __('This has not been shared with you.'));
-
-        if (isset($data['stage_id']) || $destination->isNot($plan)) {
-            $stage = isset($data['stage_id'])
-                ? $destination->stages()->where('id', $data['stage_id'])->first()
-                : $destination->stages()->first();
-
-            if (! $stage) {
-                throw ValidationException::withMessages(['stage_id' => 'La categoría no pertenece a la lista de destino.']);
-            }
-
-            $data['stage_id'] = $stage->id;
-        }
-
-        if ($destination->isNot($plan)) {
-            $details = $reviews->itemDetails($plan)[$item->id] ?? null;
-            $data['order'] = ((int) $stage->items()->max('order')) + 1;
-
-            $item->update($data);
-            $reviews->unmarkReviewed($plan, $item);
-            if ($details) {
-                $reviews->saveItemDetails($plan, $item, '', '');
-                $reviews->saveItemDetails($destination, $item, $details['quantity'] ?? '', $details['note'] ?? '');
-            }
-        } else {
-            $item->update(Arr::except($data, ['plan_id']));
-        }
+        $items->update($plan, $item, $request->validated(), $items->guestListIds($request->user()));
 
         return response()->json([
             'id' => $item->id,
@@ -2326,17 +2293,11 @@ class MobileController extends Controller
     /**
      * Mark all pending items in a shopping list as "buy".
      */
-    public function checkAllShoppingItems(Request $request, Plan $plan): JsonResponse
+    public function checkAllShoppingItems(Request $request, Plan $plan, ShoppingListItems $items): JsonResponse
     {
         abort_if((int) $plan->team_id !== (int) $request->user()->current_team_id, 403);
 
-        PlanItem::query()
-            ->whereHas('stage', fn ($q) => $q->where('plan_id', $plan->id))
-            ->where('state', PlanItem::STATE_PENDING)
-            ->update([
-                'state' => PlanItem::STATE_BUY,
-                'is_done' => true,
-            ]);
+        $items->checkAll($plan);
 
         return response()->json(['checked' => true]);
     }
@@ -3963,26 +3924,6 @@ class MobileController extends Controller
         $user = $request->user();
 
         return $user->isGuestOf($user->currentTeam) ? $user->grantedProfileIds($user->currentTeam, $access) : null;
-    }
-
-    /**
-     * Shopping lists linked to the guest's granted profiles; null for members.
-     *
-     * @return array<int, int>|null
-     */
-    private function guestShoppingListIds(Request $request, string $access = TeamMemberGrant::ACCESS_READ): ?array
-    {
-        $profileIds = $this->guestProfileIds($request, $access);
-        if ($profileIds === null) {
-            return null;
-        }
-
-        $planIds = LogerProfileEntity::query()->without('entity')->where('team_id', $request->user()->current_team_id)
-            ->where('entity_type', Plan::class)->whereIn('profile_id', $profileIds)->pluck('entity_id');
-
-        return Plan::query()->setEagerLoads([])->where('team_id', $request->user()->current_team_id)
-            ->where('plan_type_name', PlanTypes::SHOPPING_LIST)->whereIn('id', $planIds)
-            ->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 
     /**

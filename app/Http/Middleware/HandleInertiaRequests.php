@@ -9,6 +9,7 @@ use App\Domains\AppCore\Models\Category;
 use App\Domains\AppCore\Models\FeatureFlag;
 use App\Domains\Transaction\Services\TransactionService;
 use App\Models\Account;
+use App\Services\ShoppingListItems;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 use Insane\Journal\Models\Core\AccountDetailType;
@@ -76,7 +77,10 @@ class HandleInertiaRequests extends Middleware
             'flash' => fn () => $request->session()->get('flash'),
             'modules' => fn () => $team ? $team->modules : [],
             'menu' => fn () => Menu::render('app'),
-            'guest' => fn () => $isGuest ? ['grants' => SyncGuestGrants::payload($user->grantsIn($team))] : null,
+            'guest' => fn () => $isGuest ? [
+                'grants' => SyncGuestGrants::payload($user->grantsIn($team)),
+                'hasShoppingLists' => app(ShoppingListItems::class)->guestListIds($user) !== [],
+            ] : null,
             'balance' => fn () => $team && ! $isGuest ? $team->balance() : 0,
             'accounts' => fn () => $team && ! $isGuest ? Account::getByDetailTypes($team->id) : [],
             'categories' => fn () => $team && ! $isGuest ? Category::where([

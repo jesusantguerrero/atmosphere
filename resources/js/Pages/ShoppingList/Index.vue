@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import axios from "axios";
-import { router, Link } from "@inertiajs/vue3";
+import { router, Link, usePage } from "@inertiajs/vue3";
 
 import AppLayout from "@/Components/templates/AppLayout.vue";
 import ShoppingChatList from "@/domains/shopping/components/ShoppingChatList.vue";
@@ -43,6 +43,9 @@ const props = defineProps<{
     mercureUrl: string | null;
 }>();
 
+// A guest shops the lists of their shared profiles: no new lists, sharing or trips, as in the app.
+const isGuest = computed(() => Boolean(usePage().props.guest));
+
 const shareUrl = ref<string | null>(props.shareUrl);
 const shareToken = ref<string | null>(props.shareToken);
 const showShareSheet = ref(false);
@@ -57,6 +60,8 @@ const endpoints = computed(() => ({
     add: `/shopping/${props.plan.id}/items`,
     reset: `/shopping/${props.plan.id}/reset`,
     destroy: (itemId: number) => `/shopping/${props.plan.id}/items/${itemId}`,
+    update: (itemId: number) => `/shopping/${props.plan.id}/items/${itemId}`,
+    checkAll: `/shopping/${props.plan.id}/check-all`,
 }));
 
 const switchList = (id: number) => {
@@ -125,7 +130,7 @@ const copyShareUrl = async () => {
             :active-list-id="activeListId"
             :api-base="`/shopping/${plan.id}`"
             :mercure-url="mercureUrl"
-            :show-owner-controls="true"
+            :show-owner-controls="!isGuest"
             :endpoints="endpoints"
             @switch="switchList"
             @create="createList"
