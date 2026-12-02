@@ -135,7 +135,7 @@ class EmailImportAccountsAndTransfersTest extends TestCase
         return TransactionCreateEntry::handle($this->automation, $this->payload($overrides), $this->task, $this->previousTask, $this->trigger);
     }
 
-    private function seedPastCharge(int $payeeId, int $categoryId): void
+    private function seedPastCharge(int $payeeId, int $categoryId, string $date = '2026-10-01'): void
     {
         Transaction::createTransaction([
             'team_id' => $this->teamId,
@@ -143,7 +143,7 @@ class EmailImportAccountsAndTransfersTest extends TestCase
             'account_id' => $this->cash->id,
             'payee_id' => $payeeId,
             'category_id' => $categoryId,
-            'date' => '2026-10-01',
+            'date' => $date,
             'description' => 'old',
             'direction' => Transaction::DIRECTION_CREDIT,
             'total' => 5,
@@ -348,6 +348,22 @@ class EmailImportAccountsAndTransfersTest extends TestCase
 
         $this->assertSame($groceries->id, (int) $transaction->category_id);
         $this->assertSame($merchant->id, (int) $transaction->payee_id);
+    }
+
+    #[Test]
+    public function a_merchant_inherits_the_category_of_its_latest_charge_not_its_oldest(): void
+    {
+        $maintenance = $this->makeCategory('Home Maintenance');
+        $groceries = $this->makeCategory('Groceries');
+        $dianasGroceries = $this->makeCategory('Groceries Diana');
+        $merchant = PayeeResolver::resolve($this->automation, 'LA SIRENA LA ROMANA MC');
+        $this->seedPastCharge($merchant->id, $maintenance->id, '2026-09-10');
+        $this->seedPastCharge($merchant->id, $dianasGroceries->id, '2026-11-25');
+        $this->seedPastCharge($merchant->id, $groceries->id, '2026-11-01');
+
+        $transaction = $this->import(['payee' => 'LA SIRENA LA ROMANA MC', 'description' => 'Visa Gold Sirena APAP', 'amount' => '4673.95']);
+
+        $this->assertSame($dianasGroceries->id, (int) $transaction->category_id);
     }
 
     #[Test]
