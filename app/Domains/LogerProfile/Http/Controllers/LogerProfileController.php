@@ -18,9 +18,14 @@ class LogerProfileController extends Controller
 
     public function workspaceOverview(ProfileWorkspaceService $workspace): Response
     {
-        app(LogerProfileService::class)->ensurePersonalProfile(request()->user());
+        $user = request()->user();
+        $team = $user->currentTeam;
+        if ($user->isGuestOf($team)) {
+            return inertia('LogerProfile/Overview', ['profiles' => $workspace->overview((int) $team->id, $user->grantedProfileIds($team))]);
+        }
+        app(LogerProfileService::class)->ensurePersonalProfile($user);
 
-        return inertia('LogerProfile/Overview', ['profiles' => $workspace->overview((int) request()->user()->current_team_id)]);
+        return inertia('LogerProfile/Overview', ['profiles' => $workspace->overview((int) $user->current_team_id)]);
     }
 
     public function index(LogerProfileService $profileService)
