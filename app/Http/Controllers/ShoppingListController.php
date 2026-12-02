@@ -7,10 +7,13 @@ use App\Http\Requests\SharedShoppingCategoryRequest;
 use App\Http\Requests\ShoppingListReviewRequest;
 use App\Http\Requests\ShoppingSessionRequest;
 use App\Http\Requests\SplitShoppingVisitRequest;
+use App\Http\Requests\UpdateShoppingItemRequest;
+use App\Services\ShoppingListItems;
 use App\Services\ShoppingListReviewService;
 use App\Services\ShoppingVisitLinker;
 use Illuminate\Broadcasting\BroadcastException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -33,13 +36,16 @@ use Symfony\Component\Mercure\Exception\RuntimeException as MercureException;
  */
 class ShoppingListController extends Controller
 {
-    public function index(Request $request, PlanService $planService): Response
+    public function index(Request $request, PlanService $planService): RedirectResponse|Response
     {
         $plan = $this->resolveActivePlan($request, $planService);
+        if (! $plan) {
+            return redirect()->route('guest.home');
+        }
 
         return inertia('ShoppingList/Index', [
             'plan' => $this->planPayload($plan),
-            'lists' => $this->listsPayload($request->user()->current_team_id),
+            'lists' => $this->listsPayload($request),
             'activeListId' => $plan->id,
             'shareUrl' => $plan->share_token ? route('shared.list', $plan->share_token) : null,
             'shareToken' => $plan->share_token,
@@ -117,6 +123,9 @@ class ShoppingListController extends Controller
     public function current(Request $request, PlanService $planService): JsonResponse
     {
         $plan = $this->resolveActivePlan($request, $planService);
+        if (! $plan) {
+            return response()->json(['plan' => null, 'shareUrl' => null, 'shareToken' => null]);
+        }
 
         return response()->json([
             'plan' => $this->planPayload($plan),
@@ -129,7 +138,7 @@ class ShoppingListController extends Controller
     public function lists(Request $request): JsonResponse
     {
         return response()->json([
-            'lists' => $this->listsPayload($request->user()->current_team_id),
+            'lists' => $this->listsPayload($request),
         ]);
     }
 
@@ -149,7 +158,7 @@ class ShoppingListController extends Controller
 
         return response()->json([
             'plan' => $this->planPayload($plan->fresh()),
-            'lists' => $this->listsPayload($user->current_team_id),
+            'lists' => $this->listsPayload($request),
             'activeListId' => $plan->id,
             'shareUrl' => $plan->share_token ? route('shared.list', $plan->share_token) : null,
             'shareToken' => $plan->share_token,
@@ -171,7 +180,7 @@ class ShoppingListController extends Controller
         return response()->json([
             'id' => $plan->id,
             'name' => $plan->name,
-            'lists' => $this->listsPayload($plan->team_id),
+            'lists' => $this->listsPayload($request),
         ]);
     }
 
@@ -195,7 +204,7 @@ class ShoppingListController extends Controller
 
         return response()->json([
             'deleted' => true,
-            'lists' => $this->listsPayload($teamId),
+            'lists' => $this->listsPayload($request),
         ]);
     }
 
@@ -317,7 +326,7 @@ class ShoppingListController extends Controller
 
         return response()->json([
             'plan' => $this->planPayload($plan->fresh()),
-            'lists' => $this->listsPayload($user->current_team_id),
+            'lists' => $this->listsPayload($request),
             'activeListId' => $plan->id,
             'shareUrl' => $plan->share_token ? route('shared.list', $plan->share_token) : null,
             'shareToken' => $plan->share_token,
@@ -402,12 +411,19 @@ class ShoppingListController extends Controller
         return ['name' => $name, 'sections' => $sections];
     }
 
-    private function listsPayload($teamId): array
+    /**
+     * The team's lists, or only those of a guest's shared profiles.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function listsPayload(Request $request): array
     {
+        $guestListIds = app(ShoppingListItems::class)->guestListIds($request->user());
+
         return Plan::where([
-            'team_id' => $teamId,
+            'team_id' => $request->user()->current_team_id,
             'plan_type_name' => PlanTypes::SHOPPING_LIST,
-        ])->orderBy('id')->get()->map(function (Plan $plan) {
+        ])->when($guestListIds !== null, fn ($query) => $query->whereIn('id', $guestListIds))->orderBy('id')->get()->map(function (Plan $plan) {
             $items = $plan->stages->flatMap(fn ($s) => $s->items);
 
             return [
@@ -420,12 +436,18 @@ class ShoppingListController extends Controller
         })->values()->all();
     }
 
-    private function resolveActivePlan(Request $request, PlanService $planService): Plan
+    /**
+     * The list asked for, else the team's first one, created when there is none. A guest only gets the lists of
+     * their shared profiles and never a new one: null when none was shared.
+     */
+    private function resolveActivePlan(Request $request, PlanService $planService): ?Plan
     {
         $user = $request->user();
+        $guestListIds = app(ShoppingListItems::class)->guestListIds($user);
 
         $requestedId = $request->query('plan') ?? $request->input('plan');
         if ($requestedId) {
+            abort_if($guestListIds !== null && ! in_array((int) $requestedId, $guestListIds, true), 403, __('This has not been shared with you.'));
             $requested = Plan::where([
                 'id' => $requestedId,
                 'team_id' => $user->current_team_id,
@@ -434,6 +456,10 @@ class ShoppingListController extends Controller
             if ($requested) {
                 return $requested;
             }
+        }
+
+        if ($guestListIds !== null) {
+            return Plan::where('team_id', $user->current_team_id)->whereIn('id', $guestListIds)->orderBy('id')->first();
         }
 
         $plan = $planService->getPlanTypeModel($user->current_team_id, PlanTypes::SHOPPING_LIST);
@@ -526,6 +552,31 @@ class ShoppingListController extends Controller
         $this->notifyChange($request, $plan, $snapshot, 'deleted');
 
         return response()->json(['deleted' => true, 'review' => app(ShoppingListReviewService::class)->status($plan)]);
+    }
+
+    /**
+     * Rename an item, or move it to another list (`plan_id`) with its quantity and note, as the app does.
+     */
+    public function updateItem(UpdateShoppingItemRequest $request, Plan $plan, PlanItem $item, ShoppingListItems $items): JsonResponse
+    {
+        $this->guard($request, $plan);
+        $this->ensureItemBelongsTo($plan, $item);
+
+        $item = $items->update($plan, $item, $request->validated(), $items->guestListIds($request->user()))->fresh();
+        $this->notifyChange($request, $plan, $item, (int) $item->stage?->plan_id === (int) $plan->id ? 'updated' : 'deleted');
+
+        return response()->json(['plan' => $this->planPayload($plan->fresh())]);
+    }
+
+    /** Marks every pending item as bought, as the app's "check all" does. */
+    public function checkAll(Request $request, Plan $plan, ShoppingListItems $items): JsonResponse
+    {
+        $this->guard($request, $plan);
+
+        $items->checkAll($plan);
+        $this->notifyChange($request, $plan, null, 'checked_all');
+
+        return response()->json(['plan' => $this->planPayload($plan->fresh())]);
     }
 
     public function reset(Request $request, Plan $plan): JsonResponse

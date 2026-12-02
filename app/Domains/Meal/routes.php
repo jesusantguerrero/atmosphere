@@ -21,9 +21,9 @@ Route::post('/shared/list/{token}/reset', [SharedShoppingListController::class, 
 
 // Authed chat-style shopping list (chat-style mobile UI on top of Plan module).
 Route::middleware(['auth:sanctum', 'atmosphere.teamed', 'verified'])->group(function () {
-    Route::get('/shopping', [ShoppingListController::class, 'index'])->name('shopping.index');
-    Route::get('/shopping/current', [ShoppingListController::class, 'current'])->name('shopping.current');
-    Route::get('/shopping/lists', [ShoppingListController::class, 'lists'])->name('shopping.lists');
+    Route::get('/shopping', [ShoppingListController::class, 'index'])->middleware('guest.profile')->name('shopping.index');
+    Route::get('/shopping/current', [ShoppingListController::class, 'current'])->middleware('guest.profile')->name('shopping.current');
+    Route::get('/shopping/lists', [ShoppingListController::class, 'lists'])->middleware('guest.profile')->name('shopping.lists');
     Route::post('/shopping/lists', [ShoppingListController::class, 'createList'])->name('shopping.lists.create');
     Route::post('/shopping/import', [ShoppingListController::class, 'import'])->name('shopping.import');
     Route::post('/shopping/{plan}/sessions/start', [ShoppingListController::class, 'startSession'])->name('shopping.sessions.start');
@@ -31,16 +31,18 @@ Route::middleware(['auth:sanctum', 'atmosphere.teamed', 'verified'])->group(func
     Route::post('/shopping/{plan}/visits/{session}/split', [ShoppingListController::class, 'splitVisit'])->name('shopping.visits.split')->whereUuid('session');
     Route::get('/shopping/{plan}/review', [ShoppingListController::class, 'review'])->name('shopping.review');
     Route::post('/shopping/{plan}/review/complete', [ShoppingListController::class, 'completeReview'])->name('shopping.review.complete');
-    Route::post('/shopping/{plan}/items', [ShoppingListController::class, 'addItem'])->name('shopping.items.add');
+    Route::post('/shopping/{plan}/items', [ShoppingListController::class, 'addItem'])->middleware('guest.profile')->name('shopping.items.add');
     Route::post('/shopping/{plan}/stages', [ShoppingListController::class, 'addStage'])->name('shopping.stages.add');
     Route::patch('/shopping/{plan}/stages/{stage}', [ShoppingListController::class, 'renameStage'])->name('shopping.stages.rename');
     Route::delete('/shopping/{plan}/stages/{stage}', [ShoppingListController::class, 'deleteStage'])->name('shopping.stages.delete');
-    Route::patch('/shopping/{plan}/items/{item}/category', [ShoppingListController::class, 'moveItemCategory'])->name('shopping.items.category');
+    Route::patch('/shopping/{plan}/items/{item}/category', [ShoppingListController::class, 'moveItemCategory'])->middleware('guest.profile')->name('shopping.items.category');
     Route::put('/shopping/{plan}', [ShoppingListController::class, 'renameList'])->name('shopping.rename');
     Route::delete('/shopping/{plan}', [ShoppingListController::class, 'deleteList'])->name('shopping.delete');
-    Route::post('/shopping/{plan}/items/{item}/cycle', [ShoppingListController::class, 'cycleItem'])->name('shopping.items.cycle');
-    Route::delete('/shopping/{plan}/items/{item}', [ShoppingListController::class, 'destroyItem'])->name('shopping.items.destroy');
-    Route::post('/shopping/{plan}/reset', [ShoppingListController::class, 'reset'])->name('shopping.reset');
+    Route::post('/shopping/{plan}/items/{item}/cycle', [ShoppingListController::class, 'cycleItem'])->middleware('guest.profile')->name('shopping.items.cycle');
+    Route::delete('/shopping/{plan}/items/{item}', [ShoppingListController::class, 'destroyItem'])->middleware('guest.profile')->name('shopping.items.destroy');
+    Route::post('/shopping/{plan}/reset', [ShoppingListController::class, 'reset'])->middleware('guest.profile')->name('shopping.reset');
+    Route::post('/shopping/{plan}/check-all', [ShoppingListController::class, 'checkAll'])->middleware('guest.profile')->name('shopping.check-all');
+    Route::patch('/shopping/{plan}/items/{item}', [ShoppingListController::class, 'updateItem'])->middleware('guest.profile')->name('shopping.items.update');
     Route::post('/shopping/{plan}/share', [ShoppingListController::class, 'toggleShare'])->name('shopping.share');
 
     // Weekly routine (time-block planner) — cross-cutting agenda concern, lives under /calendar.

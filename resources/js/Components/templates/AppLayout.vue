@@ -65,6 +65,9 @@
             to: `/loger-profiles/${grant.profile_id}`,
             as: Link,
         })),
+        ...((navigationPage.props as any).guest?.hasShoppingLists
+            ? [{ icon: 'fas fa-shopping-cart', name: 'shopping', label: t('Shopping list'), to: '/shopping', as: Link }]
+            : []),
     ])
     const headerMenu = computed(() => isGuest.value
         ? [{ icon: 'fas fa-user-cog', name: 'account', label: t('My account'), to: '/user/profile', as: Link }]

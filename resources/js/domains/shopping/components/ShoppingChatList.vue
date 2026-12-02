@@ -124,6 +124,12 @@ const props = defineProps<{
         completeReview?: string;
 
         destroy?: (itemId: number) => string;
+
+        /** Rename an item or move it to another list (`plan_id`). */
+        update?: (itemId: number) => string;
+
+        /** Mark every pending item as bought. */
+        checkAll?: string;
     };
 
     /** Owner-only: all lists for the header switcher. Absent in the shared view. */
@@ -572,9 +578,18 @@ const undoMark = async () => {
     }
 };
 const categoryError = ref("");
+const itemTitle = ref("");
+const movingList = ref<number>(props.plan.id);
+const movingFromStage = ref<number | null>(null);
+const moveListOptions = computed(() =>
+    (props.lists ?? []).map((list) => ({ label: list.name, value: list.id })),
+);
 const openMoveCategory = (item: Item, stageId: number) => {
     movingItem.value = item;
     movingCategory.value = stageId;
+    movingFromStage.value = stageId;
+    movingList.value = props.plan.id;
+    itemTitle.value = item.title;
     const details = review.value?.item_details?.[item.id];
     itemQuantity.value = details?.quantity ?? "";
     itemNote.value = details?.note ?? "";
@@ -585,21 +600,34 @@ const saveMoveCategory = async () => {
     if (!movingItem.value || !movingCategory.value || categoryBusy.value)
         return;
     categoryBusy.value = true;
+    const item = movingItem.value;
+    const movesAway = movingList.value !== props.plan.id;
+    const title = itemTitle.value.trim();
     try {
-        const { data } = await axios.patch(
-            `${props.apiBase}/items/${movingItem.value.id}/category`,
+        let { data } = await axios.patch(
+            `${props.apiBase}/items/${item.id}/category`,
             {
-                stage_id: movingCategory.value,
+                stage_id: movesAway ? movingFromStage.value : movingCategory.value,
                 quantity: itemQuantity.value,
                 note: itemNote.value,
             },
             requestConfig(),
         );
+        if (props.endpoints.update && (movesAway || (title && title !== item.title))) {
+            ({ data } = await axios.patch(
+                props.endpoints.update(item.id),
+                {
+                    ...(title ? { title } : {}),
+                    ...(movesAway ? { plan_id: movingList.value } : {}),
+                },
+                requestConfig(),
+            ));
+        }
         acceptShoppingPlan(data.plan);
         categoryDialog.value?.close();
     } catch {
         categoryError.value =
-            "No se pudo cambiar la categoría. Inténtalo otra vez.";
+            "No se pudieron guardar los cambios. Inténtalo otra vez.";
     } finally {
         categoryBusy.value = false;
     }
@@ -1132,6 +1160,22 @@ const removeItem = async (item: Item) => {
     }
 };
 
+const listBusy = ref(false);
+const checkAll = async () => {
+    if (!props.endpoints.checkAll || listBusy.value) return;
+    listBusy.value = true;
+    try {
+        const { data } = await axios.post(
+            props.endpoints.checkAll,
+            {},
+            requestConfig(),
+        );
+        acceptShoppingPlan(data.plan);
+    } finally {
+        listBusy.value = false;
+    }
+};
+
 const reset = async () => {
     if (
         !window.confirm(
@@ -1315,6 +1359,18 @@ const wireMercure = () => {
                 return;
             }
 
+            if (payload.action === "checked_all") {
+                for (const stage of stages.value) {
+                    for (const item of stage.items) {
+                        if (item.state !== "pending") continue;
+                        item.state = "buy";
+                        item.is_done = true;
+                    }
+                }
+
+                return;
+            }
+
             if (payload.action === "deleted" && payload.item) {
                 removeItemLocally(payload.item.id);
 
@@ -1439,7 +1495,7 @@ onBeforeUnmount(() => {
                 <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                     <div class="min-w-0 flex-1 relative">
                         <button
-                            v-if="showOwnerControls && lists && lists.length"
+                            v-if="lists && lists.length"
                             type="button"
                             class="flex items-center gap-1.5 text-lg font-bold text-body max-w-full"
                             @click="showListMenu = !showListMenu"
@@ -1524,6 +1580,7 @@ onBeforeUnmount(() => {
                                     >
                                 </button>
 
+                                <template v-if="showOwnerControls">
                                 <div class="my-1 border-t border-base" />
 
                                 <button
@@ -1565,6 +1622,7 @@ onBeforeUnmount(() => {
 
                                     {{ $t("Delete this list") }}
                                 </button>
+                                </template>
                             </div>
                         </template>
                     </div>
@@ -1647,6 +1705,20 @@ onBeforeUnmount(() => {
                                 class="fa fa-check mr-1"
                                 aria-hidden="true"
                             />Confirmar lista
+                        </button>
+                    </div>
+
+                    <div
+                        v-if="endpoints.checkAll && !inventoryMode && !shoppingSession"
+                        class="flex items-center gap-1 shrink-0"
+                    >
+                        <button
+                            type="button"
+                            :disabled="listBusy || updatingItems.length > 0 || counts.pending === 0"
+                            class="rounded-full px-3 py-2 text-sm text-body-1 hover:bg-base-lvl-2 disabled:opacity-50"
+                            @click="checkAll"
+                        >
+                            <i class="fa fa-check-double mr-1" aria-hidden="true" />Marcar todo
                         </button>
                     </div>
 
@@ -2159,7 +2231,7 @@ onBeforeUnmount(() => {
                             </div>
 
                             <button
-                                v-if="inventoryMode"
+                                v-if="inventoryMode || endpoints.update"
                                 type="button"
                                 class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-body-1/60 hover:bg-base-lvl-2"
                                 :aria-label="'Editar detalles: ' + item.title"
@@ -2960,16 +3032,37 @@ onBeforeUnmount(() => {
                     <h2 id="move-category-title" class="text-lg font-semibold">
                         Detalles del producto
                     </h2>
-                    <p class="text-sm text-body-1/70">
+                    <template v-if="endpoints.update">
+                        <label for="item-title" class="text-sm">Nombre</label>
+                        <input
+                            id="item-title"
+                            v-model="itemTitle"
+                            maxlength="255"
+                            :disabled="categoryBusy"
+                            class="rounded-lg border border-base bg-base-lvl-2 p-3 text-body"
+                        />
+                        <template v-if="moveListOptions.length > 1">
+                            <label for="move-list" class="text-sm">Lista</label>
+                            <NSelect
+                                v-model:value="movingList"
+                                :options="moveListOptions"
+                                :disabled="categoryBusy"
+                                size="medium"
+                            />
+                        </template>
+                    </template>
+                    <p v-else class="text-sm text-body-1/70">
                         {{ movingItem?.title }}
                     </p>
-                    <label for="move-category" class="text-sm">Categoría</label>
-                    <NSelect
-                        v-model:value="movingCategory"
-                        :options="moveCategoryOptions"
-                        :disabled="categoryBusy"
-                        size="medium"
-                    />
+                    <template v-if="movingList === plan.id">
+                        <label for="move-category" class="text-sm">Categoría</label>
+                        <NSelect
+                            v-model:value="movingCategory"
+                            :options="moveCategoryOptions"
+                            :disabled="categoryBusy"
+                            size="medium"
+                        />
+                    </template>
                     <label for="item-quantity" class="text-sm"
                         >Cantidad
                         <span class="text-body-1/70">(opcional)</span></label
