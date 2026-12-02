@@ -2,12 +2,13 @@
 
 namespace App\Http\Middleware;
 
+use App\Actions\Jetstream\SyncGuestGrants;
 use App\Concerns\Facades\Menu;
 use App\Domains\AppCore\Facades\Feature;
 use App\Domains\AppCore\Models\Category;
 use App\Domains\AppCore\Models\FeatureFlag;
-use App\Models\Account;
 use App\Domains\Transaction\Services\TransactionService;
+use App\Models\Account;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 use Insane\Journal\Models\Core\AccountDetailType;
@@ -47,6 +48,9 @@ class HandleInertiaRequests extends Middleware
     {
         $user = $request->user();
         $team = $user ? $user->currentTeam : null;
+        // A guest sees only what was shared with them: their grants, and none of the household's money.
+        $isGuest = $user && $team && $user->isGuestOf($team);
+
         return [
             ...parent::share($request),
             'ziggy' => fn () => [
@@ -66,15 +70,16 @@ class HandleInertiaRequests extends Middleware
             // Count of DRAFT transactions (captured, awaiting confirmation).
             // Powers the Inbox nav badge — the always-visible "things to do"
             // signal, mirroring unreadNotifications.
-            'pendingReviewCount' => function () use ($team) {
-                return $team ? TransactionService::getDraftCount($team->id) : 0;
+            'pendingReviewCount' => function () use ($team, $isGuest) {
+                return $team && ! $isGuest ? TransactionService::getDraftCount($team->id) : 0;
             },
             'flash' => fn () => $request->session()->get('flash'),
             'modules' => fn () => $team ? $team->modules : [],
             'menu' => fn () => Menu::render('app'),
-            'balance' => fn () => $team ? $team->balance() : 0,
-            'accounts' => fn () => $team ? Account::getByDetailTypes($team->id) : [],
-            'categories' => fn () => $team ? Category::where([
+            'guest' => fn () => $isGuest ? ['grants' => SyncGuestGrants::payload($user->grantsIn($team))] : null,
+            'balance' => fn () => $team && ! $isGuest ? $team->balance() : 0,
+            'accounts' => fn () => $team && ! $isGuest ? Account::getByDetailTypes($team->id) : [],
+            'categories' => fn () => $team && ! $isGuest ? Category::where([
                 'categories.team_id' => $team->id,
                 'categories.resource_type' => 'transactions',
             ])
