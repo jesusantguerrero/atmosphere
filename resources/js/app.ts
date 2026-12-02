@@ -87,9 +87,14 @@ createInertiaApp({
             const isGateway = [0, 419, 502, 503, 504].includes(status);
             if (import.meta.env.DEV && !isGateway) return; // keep debug modal for 500s in dev
             event.preventDefault();
-            notifyServerError(status === 419
-                ? t('Your session expired. Please refresh the page.')
-                : t('The server did not respond. Please try again in a moment.'));
+            // Only a gateway error or no answer is "did not respond"; a server that answered says what happened.
+            const messages: Record<number, string> = {
+                419: t('Your session expired. Please refresh the page.'),
+                403: t('You do not have access to this page.'),
+                404: t('This page does not exist.'),
+            };
+            notifyServerError(messages[status]
+                ?? (isGateway ? t('The server did not respond. Please try again in a moment.') : t('Something went wrong on the server. Please try again.')));
         });
         router.on('networkError', (event: any) => {
             // Request never completed (network dropped / timeout).
