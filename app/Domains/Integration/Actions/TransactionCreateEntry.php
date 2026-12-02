@@ -8,7 +8,6 @@ use App\Domains\Automation\Models\AutomationTaskAction;
 use App\Domains\Integration\Concerns\GenericPayee;
 use App\Domains\Integration\Concerns\TransactionDataDTO;
 use App\Domains\Integration\Services\BankAccountMatcher;
-use App\Domains\Transaction\Models\TransactionLine;
 use App\Domains\Transaction\Services\CreditCardPaymentDetector;
 use App\Domains\Transaction\Services\ImportedTransferPairer;
 use App\Domains\Transaction\Services\PayeeResolver;
@@ -49,11 +48,12 @@ class TransactionCreateEntry implements AutomationActionContract
 
         if ($hasMerchantPayee) {
             $payee = PayeeResolver::resolve($automation, $payeeName ?? 'General Provider');
-            $lastTransaction = TransactionLine::where([
-                'payee_id' => $payee->id,
-                'team_id' => $automation->team_id,
-            ])->first();
-            $transactionCategoryId = $lastTransaction?->category_id;
+            $transactionCategoryId = Transaction::query()
+                ->where(['payee_id' => $payee->id, 'team_id' => $automation->team_id])
+                ->where('category_id', '>', 0)
+                ->orderByDesc('date')
+                ->orderByDesc('id')
+                ->value('category_id');
             $payeeId = $payee->id;
             $counterAccountId = $payee->account_id;
         }
