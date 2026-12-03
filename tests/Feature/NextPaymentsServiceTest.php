@@ -130,7 +130,23 @@ class NextPaymentsServiceTest extends TestCase
         return $planned;
     }
 
-    private function cardWithDebt(int $closingDay, float $debt): Account
+    public function test_a_purchase_on_the_cut_day_goes_to_the_next_statement_unless_the_card_counts_that_day(): void
+    {
+        Carbon::setTestNow('2026-12-02 10:00:00');
+        $exclusive = $this->cardWithDebt(closingDay: 7, debt: 19100, date: '2026-11-07');
+        $inclusive = $this->cardWithDebt(closingDay: 7, debt: 19100, date: '2026-11-07');
+        $exclusive->update(['credit_payment_days' => 26]);
+        $inclusive->update(['credit_payment_days' => 26, 'credit_cut_day_inclusive' => true]);
+
+        $payments = $this->service->getNextPayments($this->teamId)->where('type', 'credit_card_payment')->keyBy('account_id');
+
+        $this->assertSame('2027-01-02', $payments[$exclusive->id]['due_date']);
+        $this->assertFalse($payments[$exclusive->id]['statement_unpaid']);
+        $this->assertSame('2026-12-03', $payments[$inclusive->id]['due_date']);
+        $this->assertTrue($payments[$inclusive->id]['statement_unpaid']);
+    }
+
+    private function cardWithDebt(int $closingDay, float $debt, ?string $date = null): Account
     {
         $card = Account::create([
             'team_id' => $this->teamId,
@@ -142,7 +158,7 @@ class NextPaymentsServiceTest extends TestCase
             'credit_limit' => 50000,
         ]);
 
-        $date = now()->subMonths(2)->format('Y-m-d');
+        $date ??= now()->subMonths(2)->format('Y-m-d');
         $transactionId = DB::table('transactions')->insertGetId([
             'team_id' => $this->teamId,
             'user_id' => $this->user->id,

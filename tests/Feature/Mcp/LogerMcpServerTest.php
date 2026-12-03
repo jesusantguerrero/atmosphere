@@ -97,15 +97,17 @@ class LogerMcpServerTest extends TestCase
             ...$attributes,
         ]);
         $card('Qik', 5, ['credit_payment_days' => 20, 'credit_limit' => 50000]);
-        $card('Sirena', 9, ['credit_payment_days' => 23]);
+        $card('Sirena', 9, ['credit_payment_days' => 23, 'credit_cut_day_inclusive' => true]);
+        $card('Mi País', 9, ['credit_payment_days' => 26]);
         $card('BHD Gold', 31);
 
         LogerServer::actingAs($user)->tool(ListAccountsAndCategoriesTool::class)->assertOk()
             ->assertSee(['"closing_day":5,"payment_days":20,"credit_limit":50000,"available_credit":50000',
-                '"current_statement":{"closes_on":"2026-12-05","due_on":"2026-12-25"},"next_statement":{"starts_on":"2026-12-06","closes_on":"2027-01-05","due_on":"2027-01-25"}'])
+                '"current_statement":{"closes_on":"2026-12-05","due_on":"2026-12-25"},"next_statement":{"starts_on":"2026-12-05","closes_on":"2027-01-05","due_on":"2027-01-25"}'])
             ->assertSee(['"closing_day":9,"payment_days":23,"credit_limit":null,"available_credit":null',
                 '"current_statement":{"closes_on":"2026-11-09","due_on":"2026-12-02"},"next_statement":{"starts_on":"2026-11-10","closes_on":"2026-12-09","due_on":"2027-01-01"}'])
-            ->assertSee('"current_statement":{"closes_on":"2026-11-30","due_on":"2026-11-30"},"next_statement":{"starts_on":"2026-12-01","closes_on":"2026-12-31"');
+            ->assertSee('"current_statement":{"closes_on":"2026-12-09","due_on":"2027-01-04"},"next_statement":{"starts_on":"2026-12-09","closes_on":"2027-01-09","due_on":"2027-02-04"}')
+            ->assertSee('"current_statement":{"closes_on":"2026-11-30","due_on":"2026-11-30"},"next_statement":{"starts_on":"2026-11-30","closes_on":"2026-12-31"');
     }
 
     public function test_upcoming_payments_lists_pending_bills_within_the_window(): void

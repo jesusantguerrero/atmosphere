@@ -202,11 +202,12 @@ class NextPaymentsService
             $lastCut = $startDate->gte($thisMonthCut)
                 ? $thisMonthCut
                 : $currentMonth->copy()->subMonth()->day(min($closingDay, $currentMonth->copy()->subMonth()->daysInMonth));
+            $lastPurchaseDay = $account->lastPurchaseDayOfCut($lastCut);
 
             $balanceAtCut = (float) DB::table('transaction_lines as tl')
                 ->join('transactions as t', 'tl.transaction_id', '=', 't.id')
                 ->where('tl.account_id', $account->id)
-                ->where('tl.date', '<=', $lastCut->format('Y-m-d'))
+                ->where('tl.date', '<=', $lastPurchaseDay->format('Y-m-d'))
                 ->where('t.status', 'verified')
                 ->selectRaw('COALESCE(SUM(tl.amount * tl.type), 0) as balance')
                 ->value('balance');
@@ -220,7 +221,7 @@ class NextPaymentsService
                 ->join('accounts as src', 'src.id', '=', 't.account_id')
                 ->join('account_detail_types as srcType', 'srcType.id', '=', 'src.account_detail_type_id')
                 ->where('tl.account_id', $account->id)
-                ->where('tl.date', '>', $lastCut->format('Y-m-d'))
+                ->where('tl.date', '>', $lastPurchaseDay->format('Y-m-d'))
                 ->where('tl.date', '<=', $paidUntil->format('Y-m-d'))
                 ->where('tl.type', 1)
                 ->where('t.status', 'verified')

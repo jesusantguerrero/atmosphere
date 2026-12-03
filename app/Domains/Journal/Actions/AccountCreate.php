@@ -37,6 +37,7 @@ class AccountCreate implements AccountCreates
     {
         return [
             'credit_payment_days' => ['nullable', 'integer', 'between:0,90'],
+            'credit_cut_day_inclusive' => ['sometimes', 'boolean'],
             'credit_renewal_month' => ['nullable', 'integer', 'between:1,12'],
             'credit_annual_fee' => ['nullable', 'numeric', 'min:0'],
             'credit_monthly_insurance' => ['nullable', 'numeric', 'min:0'],

@@ -71,14 +71,15 @@ class ListAccountsAndCategoriesTool extends Tool
     }
 
     /**
-     * A purchase on the cut day still closes in that statement, like NextPaymentsService counts it.
+     * A purchase on the cut day closes in that statement only when the card counts the cut day, like
+     * NextPaymentsService counts it.
      *
      * @return array{closing_day: int, payment_days: int, credit_limit: ?float, available_credit: ?float, current_statement: array{closes_on: string, due_on: string}, next_statement: array{starts_on: string, closes_on: string, due_on: string}}
      */
     private function card(Account $account, Carbon $today): array
     {
         $cutIn = fn (Carbon $month) => $month->copy()->startOfMonth()->day(min((int) $account->credit_closing_day, $month->daysInMonth));
-        $closesOn = $today->lte($cutIn($today)) ? $cutIn($today) : $cutIn($today->copy()->startOfMonth()->addMonthNoOverflow());
+        $closesOn = $today->lte($account->lastPurchaseDayOfCut($cutIn($today))) ? $cutIn($today) : $cutIn($today->copy()->startOfMonth()->addMonthNoOverflow());
         $nextClosesOn = $cutIn($closesOn->copy()->startOfMonth()->addMonthNoOverflow());
         $limit = (float) $account->credit_limit > 0 ? round((float) $account->credit_limit, 2) : null;
 
@@ -92,7 +93,7 @@ class ListAccountsAndCategoriesTool extends Tool
                 'due_on' => $account->paymentDueDateForCut($closesOn)->format('Y-m-d'),
             ],
             'next_statement' => [
-                'starts_on' => $closesOn->copy()->addDay()->format('Y-m-d'),
+                'starts_on' => $account->lastPurchaseDayOfCut($closesOn)->addDay()->format('Y-m-d'),
                 'closes_on' => $nextClosesOn->format('Y-m-d'),
                 'due_on' => $account->paymentDueDateForCut($nextClosesOn)->format('Y-m-d'),
             ],
