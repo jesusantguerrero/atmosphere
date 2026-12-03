@@ -213,7 +213,8 @@ class NextPaymentsService
                 ->value('balance');
             $statementDebt = abs(min(0, $balanceAtCut));
             // A payment registered ahead of time (dated after today but before the
-            // due date) still settles this statement.
+            // due date) still settles this statement, and so do the cashback and
+            // refunds credited to the card after the cut.
             $paidUntil = $startDate->copy()->max($account->paymentDueDateForCut($lastCut));
 
             $paidAfterCut = (float) DB::table('transaction_lines as tl')
@@ -225,8 +226,8 @@ class NextPaymentsService
                 ->where('tl.date', '<=', $paidUntil->format('Y-m-d'))
                 ->where('tl.type', 1)
                 ->where('t.status', 'verified')
-                ->whereColumn('t.account_id', '!=', 'tl.account_id')
-                ->whereIn('srcType.name', AccountDetailType::ALL_CASH)
+                ->where(fn ($query) => $query->whereColumn('t.account_id', 'tl.account_id')
+                    ->orWhereIn('srcType.name', AccountDetailType::ALL_CASH))
                 ->sum('tl.amount');
 
             $remainingStatement = max(0, $statementDebt - $paidAfterCut);
