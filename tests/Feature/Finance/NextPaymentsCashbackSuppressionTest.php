@@ -193,6 +193,28 @@ class NextPaymentsCashbackSuppressionTest extends TestCase
         );
     }
 
+    public function test_cashback_after_the_cut_settles_what_the_payment_left_on_the_statement(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 5, 6, 10, 0, 0));
+
+        try {
+            [$user, $card, $bank] = $this->setupCardWithDebt();
+            $teamId = $user->current_team_id;
+
+            $this->recordPayment($teamId, $user->id, $bank, $card, '2026-05-04', 6881.94);
+            $this->recordCashback($teamId, $user->id, $card, '2026-05-05', 91.52);
+            $payment = (new NextPaymentsService)->getNextPayments($teamId)
+                ->first(fn ($p) => $p['type'] === 'credit_card_payment' && $p['account_id'] === $card->id);
+            $this->assertEqualsWithDelta(26.54, $payment['total'], 0.001);
+
+            $this->recordCashback($teamId, $user->id, $card, '2026-05-06', 26.54);
+            $this->assertFalse((new NextPaymentsService)->getNextPayments($teamId)
+                ->contains(fn ($p) => $p['type'] === 'credit_card_payment' && $p['account_id'] === $card->id));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_partial_payment_keeps_only_the_remaining_statement_due(): void
     {
         // Today is May 6; relevantCutDate (closingDay=3) → May 3.
@@ -305,6 +327,7 @@ class NextPaymentsCashbackSuppressionTest extends TestCase
             Carbon::setTestNow();
         }
     }
+
     public function test_payment_dated_before_the_due_date_but_after_today_clears_the_statement(): void
     {
         Carbon::setTestNow(Carbon::create(2026, 5, 9, 10, 0, 0));
