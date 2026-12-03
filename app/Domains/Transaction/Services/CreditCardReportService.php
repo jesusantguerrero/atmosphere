@@ -58,9 +58,9 @@ class CreditCardReportService
                 ->whereRaw('(tl.type = ? or tl.category_id  = ?)', [-1, $readyToAssign->id])
             )
             ->when($creditCardId, fn ($q) => $q->where('account_id', $creditCardId))
-            ->whereRaw("(tl.date >= DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))) and tl.type = -1
+            ->whereRaw("(tl.date >= DATE_ADD(DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))), INTERVAL a.credit_cut_day_inclusive DAY) and tl.type = -1
             AND
-                tl.date < DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0')))
+                tl.date < DATE_ADD(DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))), INTERVAL a.credit_cut_day_inclusive DAY)
             )
             OR tl.date = DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))) AND tl.type = 1", [
                 $startCycleDate,

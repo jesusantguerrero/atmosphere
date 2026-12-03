@@ -118,6 +118,7 @@ class Account extends BaseAccount
                 'is_multi_currency',
                 'secondary_currencies',
                 'credit_payment_days',
+                'credit_cut_day_inclusive',
                 'credit_renewal_month',
                 'credit_annual_fee',
                 'credit_monthly_insurance',
@@ -134,6 +135,7 @@ class Account extends BaseAccount
                 'is_multi_currency' => 'boolean',
                 'secondary_currencies' => 'array',
                 'credit_payment_days' => 'integer',
+                'credit_cut_day_inclusive' => 'boolean',
                 'credit_renewal_month' => 'integer',
                 'credit_annual_fee' => 'float',
                 'credit_monthly_insurance' => 'float',
@@ -154,6 +156,15 @@ class Account extends BaseAccount
     public function paymentDueDateForCut(Carbon $cut): Carbon
     {
         return $cut->copy()->addDays(max(0, (int) ($this->credit_payment_days ?? 0)));
+    }
+
+    /**
+     * The last day whose purchases close in the statement of `$cut`: the cut day itself when the bank counts it,
+     * otherwise the day before, and that day's purchases go to the next statement.
+     */
+    public function lastPurchaseDayOfCut(Carbon $cut): Carbon
+    {
+        return $this->credit_cut_day_inclusive ? $cut->copy() : $cut->copy()->subDay();
     }
 
     /**

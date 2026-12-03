@@ -125,6 +125,17 @@ class CreditCardJourneyTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('credit_rewards.spend');
     }
 
+    public function test_the_web_saves_whether_purchases_on_the_cut_day_close_in_that_statement(): void
+    {
+        $card = $this->card();
+        $this->assertFalse($card->fresh()->credit_cut_day_inclusive);
+
+        $this->put(route('accounts.update', $card), ['credit_cut_day_inclusive' => true])->assertRedirect();
+        $this->assertTrue($card->fresh()->credit_cut_day_inclusive);
+        $this->putJson(route('accounts.update', $card), ['credit_cut_day_inclusive' => 'a veces'])
+            ->assertUnprocessable()->assertJsonValidationErrors('credit_cut_day_inclusive');
+    }
+
     public function test_rewards_cannot_reference_another_teams_category(): void
     {
         $category = Category::factory()->create(['team_id' => $this->user->current_team_id + 100, 'user_id' => $this->user->id]);

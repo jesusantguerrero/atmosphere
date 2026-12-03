@@ -110,6 +110,19 @@ class AccountsCrudTest extends TestCase
         $this->assertEquals(500000, (float) $account->fresh()->credit_limit);
     }
 
+    public function test_a_card_says_whether_purchases_on_its_cut_day_close_in_that_statement(): void
+    {
+        [$user, $team] = $this->makeSetup();
+        Sanctum::actingAs($user);
+
+        $account = $this->createTestAccount($user, $team, 'credit_card');
+        $this->getJson("/api/mobile/accounts/{$account->id}")->assertOk()->assertJsonPath('credit_cut_day_inclusive', false);
+
+        $this->patchJson("/api/mobile/accounts/{$account->id}", ['credit_cut_day_inclusive' => true])->assertOk()
+            ->assertJsonPath('account.credit_cut_day_inclusive', true);
+        $this->assertTrue($account->fresh()->credit_cut_day_inclusive);
+    }
+
     public function test_close_account(): void
     {
         [$user, $team] = $this->makeSetup();

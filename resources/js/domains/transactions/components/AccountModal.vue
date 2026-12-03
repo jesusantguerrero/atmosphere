@@ -49,6 +49,7 @@ const state = reactive({
     bank_code: null,
     credit_closing_day: null,
     credit_payment_days: null,
+    credit_cut_day_inclusive: false,
     credit_renewal_month: null,
     credit_annual_fee: null,
     credit_monthly_insurance: null,
@@ -98,6 +99,10 @@ const modalTitle = computed(() => {
   return props.formData.id ? t('Edit {name} account', { name: props.formData.name }) : t('Add Account');
 });
 
+const cutDayOptions = [
+  { label: "Van al siguiente corte", value: false },
+  { label: "Entran en ese corte", value: true },
+];
 const renewalMonthOptions = Array.from({ length: 12 }, (_, index) => ({
   label: new Intl.DateTimeFormat(undefined, { month: 'long' }).format(new Date(2026, index, 1)),
   value: index + 1,
@@ -322,6 +327,10 @@ const excludedCurrencies = computed(() => {
 
                 <AtField label="Credit Limit" class="space-y-2">
                   <InputMoney v-model="form.credit_limit" class="w-full" placeholder="0.00" />
+                </AtField>
+
+                <AtField label="Compras del día de corte" class="space-y-2">
+                  <NSelect v-model:value="form.credit_cut_day_inclusive" :options="cutDayOptions" />
                 </AtField>
               </div>
 

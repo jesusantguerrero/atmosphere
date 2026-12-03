@@ -2776,6 +2776,7 @@ class MobileController extends Controller
             'credit_limit' => ['nullable', 'numeric', 'min:0'],
             'credit_closing_day' => ['nullable', 'integer', 'between:1,31'],
             'credit_payment_days' => ['nullable', 'integer', 'between:0,90'],
+            'credit_cut_day_inclusive' => ['sometimes', 'boolean'],
         ]);
 
         $detailType = AccountDetailType::where('name', $validated['detail_type'])->first();
@@ -2820,6 +2821,7 @@ class MobileController extends Controller
             'credit_limit' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'credit_closing_day' => ['sometimes', 'nullable', 'integer', 'between:1,31'],
             'credit_payment_days' => ['sometimes', 'nullable', 'integer', 'between:0,90'],
+            'credit_cut_day_inclusive' => ['sometimes', 'boolean'],
             'currency_code' => ['sometimes', 'string', 'size:3'],
         ]);
 
@@ -2870,6 +2872,7 @@ class MobileController extends Controller
             'credit_limit' => $account->credit_limit ? (float) $account->credit_limit : null,
             'credit_closing_day' => $account->credit_closing_day,
             'credit_payment_days' => $account->credit_payment_days,
+            'credit_cut_day_inclusive' => (bool) $account->credit_cut_day_inclusive,
             'opening_balance' => (float) ($account->opening_balance ?? 0),
             'closed_at' => $account->closed_at,
             'reconciliation_last' => $account->reconciliationLast ? [
