@@ -81,6 +81,19 @@ class LogerMcpServerTest extends TestCase
         $server->tool(GetSpendingByCategoryTool::class, ['month' => 'noviembre'])->assertHasErrors();
     }
 
+    public function test_transactions_say_when_loger_recorded_them_in_the_household_time(): void
+    {
+        [$user, $team, $account, $group] = $this->makeHousehold();
+        $food = $this->category($team, $group, 'Supermercado');
+        Carbon::setTestNow('2026-12-05 01:30:00');
+        $this->expense($user, $account, $food, '2026-12-05', 934.91, 'Sirena de noche');
+        Carbon::setTestNow('2026-11-09 12:00:00');
+
+        LogerServer::actingAs($user)->tool(ListTransactionsTool::class, ['search' => 'Sirena de noche'])
+            ->assertOk()
+            ->assertSee(['"date":"2026-12-05"', '"recorded_at":"2026-12-04 21:30"']);
+    }
+
     public function test_credit_cards_show_which_statement_a_purchase_today_lands_in(): void
     {
         [$user, $team] = $this->makeHousehold();

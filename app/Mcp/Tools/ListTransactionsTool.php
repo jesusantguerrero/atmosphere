@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Domains\Transaction\Models\Transaction;
 use App\Mcp\Concerns\InteractsWithTeam;
+use App\Models\Setting;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -15,7 +16,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Title('List transactions')]
 #[Name('list_transactions')]
-#[Description('Search the household transactions, newest first. Filter by month or date range, category, account, direction or free text over the description and payee ("¿cuándo pagué Claro?").')]
+#[Description('Search the household transactions, newest first. Filter by month or date range, category, account, direction or free text over the description and payee ("¿cuándo pagué Claro?"). recorded_at is when Loger received it, in the household time zone: a card charge recorded from the bank email near midnight can carry the next day as its date.')]
 #[IsReadOnly]
 class ListTransactionsTool extends Tool
 {
@@ -53,6 +54,7 @@ class ListTransactionsTool extends Tool
                     ->orWhereHas('payee', fn ($payee) => $payee->where('name', 'like', $term)));
             });
 
+        $timezone = $this->timezone($request);
         $page = $query->orderByDesc('date')->orderByDesc('id')
             ->paginate($validated['per_page'] ?? 20, ['*'], 'page', $validated['page'] ?? 1);
 
@@ -60,7 +62,7 @@ class ListTransactionsTool extends Tool
             'page' => $page->currentPage(),
             'last_page' => $page->lastPage(),
             'total' => $page->total(),
-            'items' => collect($page->items())->map(fn (Transaction $transaction) => self::present($transaction))->values(),
+            'items' => collect($page->items())->map(fn (Transaction $transaction) => self::present($transaction, $timezone))->values(),
         ]);
     }
 
@@ -69,8 +71,10 @@ class ListTransactionsTool extends Tool
      *
      * @return array<string, mixed>
      */
-    public static function present(Transaction $transaction): array
+    public static function present(Transaction $transaction, ?string $timezone = null): array
     {
+        $timezone ??= Setting::getByTeam($transaction->team_id)['team_timezone'] ?? 'America/Santo_Domingo';
+
         return [
             'id' => $transaction->id,
             'date' => substr((string) $transaction->date, 0, 10),
@@ -82,6 +86,7 @@ class ListTransactionsTool extends Tool
             'direction' => $transaction->direction === Transaction::DIRECTION_DEBIT ? 'income' : ($transaction->direction === Transaction::DIRECTION_CREDIT ? 'expense' : 'entry'),
             'currency_code' => $transaction->currency_code,
             'status' => $transaction->status,
+            'recorded_at' => $transaction->created_at?->copy()->setTimezone($timezone)->format('Y-m-d H:i'),
         ];
     }
 
