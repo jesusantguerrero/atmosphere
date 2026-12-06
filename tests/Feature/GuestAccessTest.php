@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Actions\Jetstream\TransferTeamOwnership;
+use App\Domains\AppCore\Models\CoreModule;
 use App\Domains\LogerProfile\Models\LogerProfile;
 use App\Domains\LogerProfile\Services\ProfileWorkspaceService;
 use App\Http\Middleware\GuardGuestAccess;
@@ -78,18 +79,51 @@ class GuestAccessTest extends TestCase
         $this->assertSame([], $leaks);
     }
 
-    public function test_a_guest_signing_in_on_the_web_lands_on_their_page_instead_of_a_403(): void
+    public function test_a_guest_on_the_web_works_their_shared_profile_like_in_the_app(): void
     {
         [$owner, $guest, $team] = $this->household();
-        $profile = LogerProfile::create(['team_id' => $team->id, 'user_id' => $owner->id, 'name' => 'Dianita']);
-        $this->grant($guest, $team, $profile, TeamMemberGrant::ACCESS_READ);
+        $dianita = LogerProfile::create(['team_id' => $team->id, 'user_id' => $owner->id, 'name' => 'Dianita']);
+        $house = LogerProfile::create(['team_id' => $team->id, 'user_id' => $owner->id, 'name' => 'Casa']);
+        $this->grant($guest, $team, $dianita, TeamMemberGrant::ACCESS_READ);
 
         $this->actingAs($guest)->get('/dashboard')->assertRedirect(route('guest.home'));
         $this->actingAs($guest)->getJson('/dashboard')->assertForbidden();
-        $this->actingAs($guest)->get(route('guest.home'))->assertOk()
-            ->assertInertia(fn ($page) => $page->component('Guest/Home')->where('household', $team->name)->where('owner', $owner->name)->where('profiles', ['Dianita']));
+        $this->actingAs($guest)->get(route('guest.home'))->assertRedirect(route('loger-profiles.show', $dianita->id));
+        $this->actingAs($guest)->get(route('loger-profiles.show', $dianita->id))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('LogerProfile/WorkspacePreview')
+                ->where('access', 'read')
+                ->where('workspace.availableLinks', [])
+                ->where('guest.grants.0.name', 'Dianita')
+                ->where('accounts', [])
+                ->where('balance', 0));
+        $this->actingAs($guest)->get(route('loger-profiles.show', $house->id))->assertRedirect(route('guest.home'));
+        $this->actingAs($guest)->patchJson("/loger-profiles/{$dianita->id}/workspace/items/1", ['done' => true])->assertForbidden();
+        $this->actingAs($guest)->putJson("/loger-profiles/{$dianita->id}/workspace/links", ['selections' => []])->assertForbidden();
 
         $this->actingAs($owner)->get(route('guest.home'))->assertRedirect(route('dashboard'));
+        CoreModule::create(['team_id' => $team->id, 'user_id' => $owner->id, 'name' => 'profiles', 'enabled' => true]);
+        $this->actingAs($owner->fresh())->get(route('loger-profiles.show', $dianita->id))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('access', 'owner')->where('guest', null));
+    }
+
+    public function test_a_guest_with_several_profiles_lands_on_their_overview_and_one_without_any_is_told_so(): void
+    {
+        [$owner, $guest, $team] = $this->household();
+        $dianita = LogerProfile::create(['team_id' => $team->id, 'user_id' => $owner->id, 'name' => 'Dianita']);
+        $house = LogerProfile::create(['team_id' => $team->id, 'user_id' => $owner->id, 'name' => 'Casa']);
+        LogerProfile::create(['team_id' => $team->id, 'user_id' => $owner->id, 'name' => 'Carro']);
+
+        $this->actingAs($guest)->get(route('guest.home'))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Guest/Home')->where('household', $team->name)->where('owner', $owner->name));
+
+        $this->grant($guest, $team, $dianita, TeamMemberGrant::ACCESS_WRITE);
+        $this->grant($guest, $team, $house, TeamMemberGrant::ACCESS_READ);
+        $this->actingAs($guest)->get(route('guest.home'))->assertRedirect(route('loger-profiles.overview'));
+        $this->actingAs($guest)->get(route('loger-profiles.overview'))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('LogerProfile/Overview')->has('profiles', 2));
+        $this->actingAs($guest)->get(route('loger-profiles.show', $dianita->id))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('access', 'write'));
+        $this->assertSame(3, LogerProfile::query()->where('team_id', $team->id)->count());
     }
 
     public function test_a_guest_keeps_account_self_service_and_owners_are_untouched(): void
