@@ -22,9 +22,12 @@ trait InteractsWithTeam
 
     protected function today(Request $request): Carbon
     {
-        $timezone = Setting::getByTeam($this->teamId($request))['team_timezone'] ?? 'America/Santo_Domingo';
+        return Carbon::now($this->timezone($request))->startOfDay();
+    }
 
-        return Carbon::now($timezone)->startOfDay();
+    protected function timezone(Request $request): string
+    {
+        return Setting::getByTeam($this->teamId($request))['team_timezone'] ?? 'America/Santo_Domingo';
     }
 
     /**
