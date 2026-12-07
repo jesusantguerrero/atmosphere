@@ -5,7 +5,9 @@ namespace App\Domains\Integration\Actions\APAP;
 use App\Domains\Automation\Models\Automation;
 use App\Domains\Integration\Concerns\MailToTransaction;
 use App\Domains\Integration\Concerns\TransactionDataDTO;
+use App\Models\Setting;
 use Exception;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\DomCrawler\Crawler;
 
@@ -48,12 +50,17 @@ class APAPAlert implements MailToTransaction
             return $node->text();
         });
 
+        $details = self::details($tdValues);
+        if (! isset($details['monto'], $details['comercio'])) {
+            return null;
+        }
+
         $total = (float) str_replace(',', '', $tdValues[13]);
         $type = 1;
 
         return new TransactionDataDTO([
             'id' => (string) $mail['id'],
-            'date' => date('Y-m-d', strtotime($mail['date'])),
+            'date' => self::date($automation, $mail, $details['fecha'] ?? null),
             'payee' => $tdValues[15],
             'category' => '',
             'categoryGroup' => '',
@@ -70,5 +77,47 @@ class APAPAlert implements MailToTransaction
         //     return null;
         // }
 
+    }
+
+    /**
+     * The «Detalle de la transacción» rows by label: «Fecha:» → fecha. A payment reminder has
+     * «Fecha límite de pago» and «Pago mínimo» instead, so it has no monto nor comercio.
+     *
+     * @param  array<int, string>  $tdValues
+     * @return array<string, string>
+     */
+    private static function details(array $tdValues): array
+    {
+        $details = [];
+        foreach ($tdValues as $index => $text) {
+            $label = mb_strtolower(trim(trim(self::clean($text), ':')));
+            if (in_array($label, ['fecha', 'hora', 'moneda', 'monto', 'comercio'], true) && isset($tdValues[$index + 1])) {
+                $details[$label] ??= self::clean($tdValues[$index + 1]);
+            }
+        }
+
+        return $details;
+    }
+
+    private static function clean(string $text): string
+    {
+        return trim(str_replace("\u{00A0}", ' ', $text));
+    }
+
+    /**
+     * The purchase date the email states (dd/mm/yyyy). Without it, the day the email arrived in the
+     * household time zone: a purchase at 8pm arrives after midnight UTC.
+     *
+     * @param  array<string, mixed>  $mail
+     */
+    private static function date(Automation $automation, array $mail, ?string $stated): string
+    {
+        if ($stated && preg_match('/^\d{1,2}\/\d{1,2}\/\d{4}$/', $stated)) {
+            return Carbon::createFromFormat('d/m/Y', $stated)->format('Y-m-d');
+        }
+
+        $timezone = ($automation->team_id ? Setting::getByTeam($automation->team_id)['team_timezone'] ?? null : null) ?? 'America/Santo_Domingo';
+
+        return Carbon::parse($mail['date'])->setTimezone($timezone)->format('Y-m-d');
     }
 }
