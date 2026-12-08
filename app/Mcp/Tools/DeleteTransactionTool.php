@@ -69,6 +69,7 @@ class DeleteTransactionTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'transaction_id' => $schema->integer()->description('Transaction id from list_transactions.')->required(),
             'token' => $schema->string()->description('The token from the preview. Omit it to get the preview.'),
         ];

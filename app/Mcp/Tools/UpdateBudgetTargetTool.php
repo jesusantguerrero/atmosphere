@@ -83,6 +83,7 @@ class UpdateBudgetTargetTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'target_id' => $schema->integer()->description('Target id from list_budget_targets.'),
             'payment_id' => $schema->string()->description('Instead of target_id: the reminder id from get_upcoming_payments, e.g. budget_4.'),
             'amount' => $schema->number()->description('New positive monthly amount.'),

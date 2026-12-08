@@ -69,6 +69,7 @@ class MergeBudgetCategoriesTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'source_category_id' => $schema->integer()->description('The category that goes away, from list_accounts_and_categories.')->required(),
             'target_category_id' => $schema->integer()->description('The category that stays and receives everything.')->required(),
             'token' => $schema->string()->description('The token from the preview. Omit it to get the preview.'),

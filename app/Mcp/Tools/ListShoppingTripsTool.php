@@ -89,6 +89,7 @@ class ListShoppingTripsTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'month' => $schema->string()->description('Month as YYYY-MM. Defaults to the current month.'),
             'start_date' => $schema->string()->description('From this date, YYYY-MM-DD, instead of a month.'),
             'end_date' => $schema->string()->description('Up to this date, YYYY-MM-DD, instead of a month.'),

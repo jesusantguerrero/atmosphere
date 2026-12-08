@@ -73,6 +73,7 @@ class ReconcileAccountTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'account_id' => $schema->integer()->description('Account id from list_accounts_and_categories or list_reconciliations.')->required(),
             'balance' => $schema->number()->description('Balance the bank shows, in the account currency. A credit card owed balance is negative (e.g. -30848.17).')->required(),
             'date' => $schema->string()->description('YYYY-MM-DD the bank balance is as of. Defaults to today.'),

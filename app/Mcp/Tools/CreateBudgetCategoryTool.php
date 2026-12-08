@@ -65,6 +65,7 @@ class CreateBudgetCategoryTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'name' => $schema->string()->description('Name of the new category.')->required(),
             'group_id' => $schema->integer()->description('Group id from list_accounts_and_categories.')->required(),
         ];

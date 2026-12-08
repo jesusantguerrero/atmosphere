@@ -124,6 +124,7 @@ class UpdateTransactionTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'transaction_id' => $schema->integer()->description('Transaction id from list_transactions.')->required(),
             'date' => $schema->string()->description('New date, YYYY-MM-DD.'),
             'description' => $schema->string()->description('New description.'),

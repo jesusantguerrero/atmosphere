@@ -108,6 +108,7 @@ class CreateTransactionTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'type' => $schema->string()->enum(['expense', 'income'])->required(),
             'amount' => $schema->number()->description('Positive amount in the account currency.')->required(),
             'description' => $schema->string()->description('What it was, e.g. "Claro internet".')->required(),
