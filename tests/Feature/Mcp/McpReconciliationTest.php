@@ -110,6 +110,17 @@ class McpReconciliationTest extends TestCase
         $this->server($user)->tool(ListReconciliationsTool::class)->assertOk()->assertDontSee('Ajena');
     }
 
+    public function test_a_closed_card_is_not_listed_as_behind(): void
+    {
+        [$user, $team] = $this->household();
+        $this->account($team, $user, 'Personal');
+        $this->account($team, $user, 'Caribe cancelada', ['closed_at' => '2026-11-20']);
+
+        $this->server($user)->tool(ListReconciliationsTool::class)->assertOk()
+            ->assertSee('"account":"Personal"')
+            ->assertDontSee('Caribe cancelada');
+    }
+
     private function server(User $user): mixed
     {
         return LogerServer::actingAs($user->withAccessToken(new AccessToken(['oauth_user_id' => $user->id, 'oauth_scopes' => self::WRITE_SCOPES])));
