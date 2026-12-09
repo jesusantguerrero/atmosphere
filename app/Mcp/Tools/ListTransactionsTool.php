@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Domains\Transaction\Models\Transaction;
 use App\Mcp\Concerns\InteractsWithTeam;
+use App\Mcp\TransactionTags;
 use App\Models\Setting;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -16,7 +17,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Title('List transactions')]
 #[Name('list_transactions')]
-#[Description('Search the household transactions, newest first. Filter by month or date range, category, account, direction or free text over the description and payee ("¿cuándo pagué Claro?"). recorded_at is when Loger received it, in the household time zone: a card charge recorded from the bank email near midnight can carry the next day as its date.')]
+#[Description('Search the household transactions, newest first. Filter by month or date range, category, account, direction, tag ("combustible") or free text over the description and payee ("¿cuándo pagué Claro?"). Each item lists its tags. recorded_at is when Loger received it, in the household time zone: a card charge recorded from the bank email near midnight can carry the next day as its date.')]
 #[IsReadOnly]
 class ListTransactionsTool extends Tool
 {
@@ -32,13 +33,15 @@ class ListTransactionsTool extends Tool
             'account_id' => ['nullable', 'integer'],
             'direction' => ['nullable', 'in:expense,income'],
             'search' => ['nullable', 'string', 'max:100'],
+            'tag' => ['nullable', 'string', 'max:60'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
         ]);
 
+        $teamId = $this->teamId($request);
         $query = Transaction::query()
-            ->with(['account:id,name', 'category:id,name', 'payee:id,name'])
-            ->where('team_id', $this->teamId($request))
+            ->with(['account:id,name', 'category:id,name', 'payee:id,name', 'lines.labels:labels.id,labels.name'])
+            ->where('team_id', $teamId)
             ->when($validated['month'] ?? null, function ($query, string $month) use ($request) {
                 [$start, $end] = $this->monthRange($request, $month);
                 $query->whereBetween('date', [$start, $end]);
@@ -48,6 +51,7 @@ class ListTransactionsTool extends Tool
             ->when($validated['category_id'] ?? null, fn ($query, int $id) => $query->where('category_id', $id))
             ->when($validated['account_id'] ?? null, fn ($query, int $id) => $query->where('account_id', $id))
             ->when($validated['direction'] ?? null, fn ($query, string $direction) => $query->where('direction', $direction === 'income' ? Transaction::DIRECTION_DEBIT : Transaction::DIRECTION_CREDIT))
+            ->when($validated['tag'] ?? null, fn ($query, string $tag) => $query->whereHas('lines.labels', fn ($labels) => $labels->where('labels.team_id', $teamId)->where('labels.name', trim($tag))))
             ->when($validated['search'] ?? null, function ($query, string $search) {
                 $term = '%'.addcslashes($search, '%_\\').'%';
                 $query->where(fn ($inner) => $inner->where('description', 'like', $term)
@@ -86,6 +90,7 @@ class ListTransactionsTool extends Tool
             'direction' => $transaction->direction === Transaction::DIRECTION_DEBIT ? 'income' : ($transaction->direction === Transaction::DIRECTION_CREDIT ? 'expense' : 'entry'),
             'currency_code' => $transaction->currency_code,
             'status' => $transaction->status,
+            'tags' => TransactionTags::namesOf($transaction)->all(),
             'recorded_at' => $transaction->created_at?->copy()->setTimezone($timezone)->format('Y-m-d H:i'),
         ];
     }
@@ -104,6 +109,7 @@ class ListTransactionsTool extends Tool
             'account_id' => $schema->integer()->description('Account id from list_accounts_and_categories.'),
             'direction' => $schema->string()->enum(['expense', 'income']),
             'search' => $schema->string()->description('Text to find in the description or payee name.'),
+            'tag' => $schema->string()->description('Only transactions with this tag, by name (see list_tags).'),
             'page' => $schema->integer()->min(1),
             'per_page' => $schema->integer()->min(1)->max(50)->description('Default 20.'),
         ];

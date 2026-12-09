@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Domains\Journal\Actions\TransactionCreate;
 use App\Domains\Transaction\Models\Transaction;
 use App\Mcp\Concerns\InteractsWithTeam;
+use App\Mcp\TransactionTags;
 use App\Models\Account;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\Rule;
@@ -18,7 +19,7 @@ use Laravel\Mcp\Server\Tool;
 
 #[Title('Create transaction')]
 #[Name('create_transaction')]
-#[Description('Record a verified expense or income ("registra RD$2,400 de Claro en Teléfono"). Get account_id and category_id from list_accounts_and_categories first; an expense needs a category. The same transaction sent twice within two minutes is not duplicated.')]
+#[Description('Record a verified expense or income ("registra RD$2,400 de Claro en Teléfono"). Get account_id and category_id from list_accounts_and_categories first; an expense needs a category; optionally tag it (see list_tags). The same transaction sent twice within two minutes is not duplicated.')]
 class CreateTransactionTool extends Tool
 {
     use InteractsWithTeam;
@@ -40,6 +41,8 @@ class CreateTransactionTool extends Tool
             'account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('team_id', $teamId)->whereNull('closed_at')],
             'category_id' => ['required_if:type,expense', 'nullable', 'integer', Rule::exists('categories', 'id')->where('team_id', $teamId)->where('resource_type', 'transactions')->whereNotNull('parent_id')],
             'payee_name' => ['nullable', 'string', 'max:191'],
+            'tags' => ['nullable', 'array', 'max:20'],
+            'tags.*' => ['string', 'max:60'],
         ], [
             'category_id.required_if' => 'An expense needs a category_id.',
         ]);
@@ -80,6 +83,10 @@ class CreateTransactionTool extends Tool
             'payee_id' => $payeeId,
         ]);
 
+        if (! empty($validated['tags'])) {
+            TransactionTags::sync($transaction, TransactionTags::resolveIds($teamId, $user->id, $validated['tags']));
+        }
+
         return Response::json([...$this->present(Transaction::query()->findOrFail($transaction->id)), 'duplicate' => false]);
     }
 
@@ -88,7 +95,7 @@ class CreateTransactionTool extends Tool
      */
     private function present(Transaction $transaction): array
     {
-        $transaction->loadMissing(['account:id,name', 'category:id,name', 'payee:id,name']);
+        $transaction->loadMissing(['account:id,name', 'category:id,name', 'payee:id,name', 'lines.labels:labels.id,labels.name']);
 
         return [
             'id' => $transaction->id,
@@ -99,6 +106,7 @@ class CreateTransactionTool extends Tool
             'account' => $transaction->account?->name,
             'category' => $transaction->category?->name,
             'payee' => $transaction->payee?->name,
+            'tags' => TransactionTags::namesOf($transaction)->all(),
         ];
     }
 
@@ -116,6 +124,7 @@ class CreateTransactionTool extends Tool
             'account_id' => $schema->integer()->description('Account the money left from or arrived to.')->required(),
             'category_id' => $schema->integer()->description('Budget category. Required for expenses.'),
             'payee_name' => $schema->string()->description('Who was paid or who paid. Created if new.'),
+            'tags' => $schema->array()->items($schema->string())->description('Tag names, e.g. ["combustible"]. Reuse the names from list_tags; new names are created.'),
         ];
     }
 }

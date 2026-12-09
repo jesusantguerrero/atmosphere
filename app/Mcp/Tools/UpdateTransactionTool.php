@@ -6,6 +6,7 @@ use App\Domains\Journal\Actions\TransactionUpdate;
 use App\Domains\Transaction\Models\Transaction;
 use App\Domains\Transaction\Services\PayeeResolver;
 use App\Mcp\Concerns\InteractsWithTeam;
+use App\Mcp\TransactionTags;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -18,7 +19,7 @@ use Laravel\Mcp\Server\Tool;
 
 #[Title('Update transaction')]
 #[Name('update_transaction')]
-#[Description('Change one transaction of the household: fix its date, description, amount, account, category, payee or notes, approve a draft from the Bandeja (status verified), or turn a payment into a transfer to another account ("pon el pago de Qik como transferencia a la tarjeta": counter_account_id = the card). Find transaction_id with list_transactions and the other ids with list_accounts_and_categories. Send only the fields that change; the rest keep their value. Before calling, show the user the transaction as it is and as it will be, and wait for their confirmation. A transfer has no category or payee: send counter_account_id null to turn it back into an expense or income. Split transactions cannot be edited here.')]
+#[Description('Change one transaction of the household: fix its date, description, amount, account, category, payee or notes, set its tags (the full list, replacing the current one; see list_tags), approve a draft from the Bandeja (status verified), or turn a payment into a transfer to another account ("pon el pago de Qik como transferencia a la tarjeta": counter_account_id = the card). Find transaction_id with list_transactions and the other ids with list_accounts_and_categories. Send only the fields that change; the rest keep their value. Before calling, show the user the transaction as it is and as it will be, and wait for their confirmation. A transfer has no category or payee: send counter_account_id null to turn it back into an expense or income. Split transactions cannot be edited here.')]
 class UpdateTransactionTool extends Tool
 {
     use InteractsWithTeam;
@@ -43,6 +44,8 @@ class UpdateTransactionTool extends Tool
             'payee_name' => ['sometimes', 'string', 'max:191'],
             'status' => ['sometimes', 'in:'.Transaction::STATUS_DRAFT.','.Transaction::STATUS_VERIFIED],
             'notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'tags' => ['sometimes', 'array', 'max:20'],
+            'tags.*' => ['string', 'max:60'],
         ], [
             'transaction_id.exists' => 'That transaction is not in this household. Call list_transactions for the ids.',
             'account_id.exists' => 'That account is not an open account of this household. Call list_accounts_and_categories for the ids.',
@@ -76,6 +79,11 @@ class UpdateTransactionTool extends Tool
         }
 
         $data = DB::transaction(function () use ($request, $transaction, $changes, $teamId, $accountId, $isTransfer, $changesPayee, $updater) {
+            // Saving rebuilds the transaction lines, which carry the tags, so they are put back after it.
+            $tagIds = $changes->has('tags')
+                ? TransactionTags::resolveIds($teamId, $request->user()->id, $changes->get('tags'))
+                : TransactionTags::idsOf($transaction);
+
             $payeeId = $changes->get('payee_id', $transaction->payee_id);
             if (filled($changes->get('payee_name'))) {
                 $payeeId = PayeeResolver::resolve(['team_id' => $teamId, 'user_id' => $request->user()->id], trim($changes->get('payee_name')))->id;
@@ -104,11 +112,12 @@ class UpdateTransactionTool extends Tool
             ];
 
             $updater->update($request->user(), $transaction, $data);
+            TransactionTags::sync($transaction, $tagIds);
 
             return $data;
         });
 
-        $transaction = Transaction::query()->with(['account:id,name', 'category:id,name', 'payee:id,name', 'counterAccount:id,name'])->findOrFail($transaction->id);
+        $transaction = Transaction::query()->with(['account:id,name', 'category:id,name', 'payee:id,name', 'counterAccount:id,name', 'lines.labels:labels.id,labels.name'])->findOrFail($transaction->id);
 
         return Response::json([
             ...ListTransactionsTool::present($transaction),
@@ -136,6 +145,7 @@ class UpdateTransactionTool extends Tool
             'payee_name' => $schema->string()->description('Payee by name, created if new. Instead of payee_id.'),
             'status' => $schema->string()->enum([Transaction::STATUS_DRAFT, Transaction::STATUS_VERIFIED])->description('verified approves a draft from the Bandeja.'),
             'notes' => $schema->string()->description('Free notes.'),
+            'tags' => $schema->array()->items($schema->string())->description('The complete list of tag names this transaction should end up with: it replaces the current tags, so keep the ones it already has. [] removes all. Names match existing tags ignoring case; new names are created.'),
         ];
     }
 }
