@@ -51,8 +51,8 @@
             name: 'available',
             label: 'Ready to assign',
             description: 'You have unassigned money remaining. Assign it to categories, savings, or credit card payments to balance the month.',
-            heroClass: 'bg-primary/10 border-primary/30',
-            labelClass: 'text-primary',
+            heroClass: 'bg-success/10 border-success/30',
+            labelClass: 'text-success',
             amountClass: 'text-body',
         },
         empty: {
