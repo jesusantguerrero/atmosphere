@@ -42,6 +42,7 @@ class GetSpendingByCategoryTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'month' => $schema->string()->description('Month as YYYY-MM. Defaults to the current month in the household time zone.'),
         ];
     }

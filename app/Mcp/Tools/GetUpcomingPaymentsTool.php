@@ -56,6 +56,7 @@ class GetUpcomingPaymentsTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'days' => $schema->integer()->min(1)->max(90)->description('How many days ahead to look (default 7).'),
         ];
     }

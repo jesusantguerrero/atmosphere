@@ -78,6 +78,7 @@ class ImportBankStatementTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'account_id' => $schema->integer()->description('Household account the statement belongs to.')->required(),
             'rows' => $schema->array()->items($schema->object([
                 'date' => $schema->string()->description('YYYY-MM-DD.')->required(),

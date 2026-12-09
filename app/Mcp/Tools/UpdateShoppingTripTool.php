@@ -75,6 +75,7 @@ class UpdateShoppingTripTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'trip_id' => $schema->string()->description('Trip id from list_shopping_trips.')->required(),
             'total' => $schema->number()->description('New positive total paid, in the trip currency.'),
             'date' => $schema->string()->description('Day the trip was paid, YYYY-MM-DD.'),

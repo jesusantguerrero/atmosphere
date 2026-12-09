@@ -147,6 +147,7 @@ class CreatePlannedTransactionTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'description' => $schema->string()->description('What it is, e.g. "Terapia Sofía".')->required(),
             'total' => $schema->number()->description('Positive amount of each payment.')->required(),
             'date' => $schema->string()->description('First due date, YYYY-MM-DD.')->required(),

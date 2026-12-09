@@ -40,6 +40,7 @@ class GetMonthBriefTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'min_delta' => $schema->number()->description('Minimum difference vs the 3-month average for a category to be listed (default 1500, team currency). Use 0 to list all.'),
             'min_pct' => $schema->number()->description('Minimum percentage difference for a category to be listed (default 15). Use 0 to list all.'),
         ];

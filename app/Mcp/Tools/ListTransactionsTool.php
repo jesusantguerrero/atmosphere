@@ -96,6 +96,7 @@ class ListTransactionsTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'month' => $schema->string()->description('Month as YYYY-MM.'),
             'start_date' => $schema->string()->description('From this date, YYYY-MM-DD.'),
             'end_date' => $schema->string()->description('Up to this date, YYYY-MM-DD.'),

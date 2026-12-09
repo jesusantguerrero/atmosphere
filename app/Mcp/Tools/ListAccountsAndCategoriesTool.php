@@ -105,6 +105,6 @@ class ListAccountsAndCategoriesTool extends Tool
      */
     public function schema(JsonSchema $schema): array
     {
-        return [];
+        return $this->teamSchema($schema);
     }
 }

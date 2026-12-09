@@ -62,6 +62,7 @@ class MarkPaymentPaidTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'payment_id' => $schema->string()->description('The id from get_upcoming_payments, e.g. "budget_12".')->required(),
             'amount' => $schema->number()->description('Amount paid. Defaults to the payment total.'),
             'date' => $schema->string()->description('YYYY-MM-DD. Defaults to today.'),

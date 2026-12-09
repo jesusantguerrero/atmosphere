@@ -66,6 +66,7 @@ class AddPlannerItemsTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->teamSchema($schema),
             'source' => $schema->string()->description('Where the items come from, e.g. "school". Shown as their source in the Planner.'),
             'profile_id' => $schema->integer()->description('The household profile these items belong to, e.g. the kid whose school calendar it is. Omit for the whole household.'),
             'items' => $schema->array()->items($schema->object([
