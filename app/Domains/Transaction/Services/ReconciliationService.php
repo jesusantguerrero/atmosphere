@@ -70,7 +70,10 @@ class ReconciliationService
     public function hubRows(int $teamId): Collection
     {
         $today = now()->format('Y-m-d');
-        $accounts = Account::getByDetailTypes($teamId, AccountDetailType::ALL)->load('detailType');
+        $accounts = Account::getByDetailTypes($teamId, AccountDetailType::ALL)
+            ->reject(fn (Account $account) => $account->closed_at !== null)
+            ->values()
+            ->load('detailType');
         $pendingDifferences = $this->pendingDifferences($accounts
             ->pluck('reconciliationLast')
             ->filter(fn ($reconciliation) => $reconciliation?->status === Reconciliation::STATUS_PENDING)
