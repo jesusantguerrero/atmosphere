@@ -22,21 +22,22 @@ class McpOAuthMetadataController extends Controller
     {
         return response()->json([
             'resource' => url('/'.($path ?? '')),
-            'authorization_servers' => [url('/')],
-            'scopes_supported' => self::SCOPES,
+            'authorization_servers' => [url($path === 'mcp-school' ? '/mcp-school' : '/')],
+            'scopes_supported' => $path === 'mcp-school' ? [PassportServiceProvider::SCHOOL_READ_SCOPE] : self::SCOPES,
         ]);
     }
 
-    public function authorizationServer(): JsonResponse
+    public function authorizationServer(?string $path = null): JsonResponse
     {
+        $school = $path === 'mcp-school';
         return response()->json([
-            'issuer' => url('/'),
+            'issuer' => url($school ? '/mcp-school' : '/'),
             'authorization_endpoint' => route('passport.authorizations.authorize'),
             'token_endpoint' => route('passport.token'),
-            'registration_endpoint' => route('mcp.oauth.register'),
+            'registration_endpoint' => route($school ? 'mcp.school.oauth.register' : 'mcp.oauth.register'),
             'response_types_supported' => ['code'],
             'code_challenge_methods_supported' => ['S256'],
-            'scopes_supported' => self::SCOPES,
+            'scopes_supported' => $school ? [PassportServiceProvider::SCHOOL_READ_SCOPE] : self::SCOPES,
             'grant_types_supported' => ['authorization_code', 'refresh_token'],
             'token_endpoint_auth_methods_supported' => ['none'],
         ]);

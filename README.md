@@ -168,3 +168,14 @@ Visit `http://127.0.0.1:8000` and you're up and running.
 Jesus Guerrero
 - [jesusantguerrero.com](https://jesusantguerrero.com)
 - [@jesusntguerrero](https://twitter.com/jesusntguerrero)
+
+### School agenda MCP
+
+`/mcp-school` is a separate, read-only MCP server. Request only
+`mcp:school-read` when registering/authorizing a client for this resource.
+Do not reuse the financial permission or a transaction-capable credential.
+The `list_school_events` tool requires the Loger profile ID selected by the
+user. It reads the current household's planner entries linked to that
+profile with source `school`. Only titles and dates are returned; planned
+amounts and notes stay in Loger. The default date window is seven household
+calendar days including today. Do not commit tokens or profile IDs.

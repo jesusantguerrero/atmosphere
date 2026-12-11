@@ -15,6 +15,7 @@ const props = defineProps<{
 // so both are native form posts: an Inertia visit would follow it as XHR and fail.
 const scopeLabels: Record<string, string> = {
     "mcp:read": "View your household finances",
+    "mcp:school-read": "View school event titles and dates",
     "mcp:write": "Record and edit transactions, schedule recurring payments, import statements and planner items, and mark payments as paid",
 };
 </script>

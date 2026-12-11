@@ -17,9 +17,12 @@ class PassportServiceProvider extends ServiceProvider
 
     public const WRITE_SCOPE = 'mcp:write';
 
+    public const SCHOOL_READ_SCOPE = 'mcp:school-read';
+
     public function boot(): void
     {
         Passport::tokensCan([
+            self::SCHOOL_READ_SCOPE => 'View school event titles and dates',
             self::READ_SCOPE => 'View your household finances',
             self::WRITE_SCOPE => 'Record and edit transactions, schedule recurring payments, import statements and planner items, and mark payments as paid',
         ]);
