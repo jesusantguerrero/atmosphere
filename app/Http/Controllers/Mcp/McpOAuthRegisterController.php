@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Mcp;
 
+use App\Providers\PassportServiceProvider;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Mcp\Server\Http\Controllers\OAuthRegisterController;
@@ -20,7 +21,9 @@ class McpOAuthRegisterController extends OAuthRegisterController
         if ($response->getStatusCode() === 201) {
             $response->setData([
                 ...$response->getData(true),
-                'scope' => implode(' ', McpOAuthMetadataController::SCOPES),
+                'scope' => $request->input('scope') === PassportServiceProvider::SCHOOL_READ_SCOPE
+                    ? PassportServiceProvider::SCHOOL_READ_SCOPE
+                    : implode(' ', McpOAuthMetadataController::SCOPES),
             ]);
         }
 

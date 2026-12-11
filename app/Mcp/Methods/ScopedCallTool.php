@@ -4,6 +4,7 @@ namespace App\Mcp\Methods;
 
 use App\Mcp\HouseholdAccess;
 use App\Models\User;
+use App\Providers\PassportServiceProvider;
 use Generator;
 use Laravel\Mcp\Server\Methods\CallTool;
 use Laravel\Mcp\Server\ServerContext;
@@ -20,6 +21,23 @@ class ScopedCallTool extends CallTool
     public function handle(JsonRpcRequest $request, ServerContext $context): Generator|JsonRpcResponse
     {
         $user = auth()->user();
+        $schoolTool = $request->get('name') === 'list_school_events';
+
+        if (request()->routeIs('mcp.loger')) {
+            $scopes = $schoolTool
+                ? [PassportServiceProvider::SCHOOL_READ_SCOPE]
+                : [PassportServiceProvider::READ_SCOPE, PassportServiceProvider::WRITE_SCOPE];
+
+            if (! collect($scopes)->contains(fn (string $scope) => $user?->tokenCan($scope))) {
+                return JsonRpcResponse::error($request->id, -32000, 'The token does not grant access to this tool.');
+            }
+        }
+
+        // The school tool always uses the current household without a team override.
+        if ($schoolTool) {
+            return parent::handle($request, $context);
+        }
+
         $arguments = $request->params['arguments'] ?? [];
         $team = $user instanceof User && is_array($arguments) ? HouseholdAccess::find($user, $arguments['team_id'] ?? null) : null;
 

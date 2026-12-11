@@ -22,7 +22,7 @@ class McpOAuthTest extends TestCase
             ->assertOk()
             ->assertJsonPath('resource', url('/mcp'))
             ->assertJsonPath('authorization_servers', [url('/')])
-            ->assertJsonPath('scopes_supported', [PassportServiceProvider::READ_SCOPE, PassportServiceProvider::WRITE_SCOPE]);
+            ->assertJsonPath('scopes_supported', [PassportServiceProvider::READ_SCOPE, PassportServiceProvider::WRITE_SCOPE, PassportServiceProvider::SCHOOL_READ_SCOPE]);
 
         $this->getJson('/.well-known/oauth-authorization-server')
             ->assertOk()
@@ -30,7 +30,7 @@ class McpOAuthTest extends TestCase
             ->assertJsonPath('token_endpoint', route('passport.token'))
             ->assertJsonPath('registration_endpoint', route('mcp.oauth.register'))
             ->assertJsonPath('code_challenge_methods_supported', ['S256'])
-            ->assertJsonPath('scopes_supported', [PassportServiceProvider::READ_SCOPE, PassportServiceProvider::WRITE_SCOPE]);
+            ->assertJsonPath('scopes_supported', [PassportServiceProvider::READ_SCOPE, PassportServiceProvider::WRITE_SCOPE, PassportServiceProvider::SCHOOL_READ_SCOPE]);
     }
 
     public function test_unauthenticated_mcp_requests_point_to_the_resource_metadata(): void

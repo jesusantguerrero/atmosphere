@@ -23,7 +23,7 @@ class McpOAuthMetadataController extends Controller
         return response()->json([
             'resource' => url('/'.($path ?? '')),
             'authorization_servers' => [url('/')],
-            'scopes_supported' => self::SCOPES,
+            'scopes_supported' => [...self::SCOPES, PassportServiceProvider::SCHOOL_READ_SCOPE],
         ]);
     }
 
@@ -36,7 +36,7 @@ class McpOAuthMetadataController extends Controller
             'registration_endpoint' => route('mcp.oauth.register'),
             'response_types_supported' => ['code'],
             'code_challenge_methods_supported' => ['S256'],
-            'scopes_supported' => self::SCOPES,
+            'scopes_supported' => [...self::SCOPES, PassportServiceProvider::SCHOOL_READ_SCOPE],
             'grant_types_supported' => ['authorization_code', 'refresh_token'],
             'token_endpoint_auth_methods_supported' => ['none'],
         ]);
