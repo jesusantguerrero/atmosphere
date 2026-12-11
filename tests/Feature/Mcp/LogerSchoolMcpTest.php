@@ -16,33 +16,42 @@ class LogerSchoolMcpTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_school_discovery_and_registration_advertise_only_the_school_scope(): void
+    public function test_existing_mcp_advertises_school_scope_and_supports_school_only_registration(): void
     {
         $scope = PassportServiceProvider::SCHOOL_READ_SCOPE;
-        $this->getJson('/.well-known/oauth-protected-resource/mcp-school')->assertOk()
-            ->assertJsonPath('resource', url('/mcp-school'))
-            ->assertJsonPath('authorization_servers', [url('/mcp-school')])
-            ->assertJsonPath('scopes_supported', [$scope]);
-        $this->getJson('/.well-known/oauth-authorization-server/mcp-school')->assertOk()
-            ->assertJsonPath('issuer', url('/mcp-school'))
-            ->assertJsonPath('scopes_supported', [$scope])
-            ->assertJsonPath('registration_endpoint', route('mcp.school.oauth.register'));
-        $this->postJson('/oauth/register/school', [
+        $this->getJson('/.well-known/oauth-protected-resource/mcp')->assertOk()
+            ->assertJsonPath('resource', url('/mcp'))
+            ->assertJsonPath('authorization_servers', [url('/')])
+            ->assertJsonPath('scopes_supported', [PassportServiceProvider::READ_SCOPE, PassportServiceProvider::WRITE_SCOPE, $scope]);
+        $this->getJson('/.well-known/oauth-authorization-server')->assertOk()
+            ->assertJsonPath('issuer', url('/'))
+            ->assertJsonPath('scopes_supported', [PassportServiceProvider::READ_SCOPE, PassportServiceProvider::WRITE_SCOPE, $scope])
+            ->assertJsonPath('registration_endpoint', route('mcp.oauth.register'));
+        $this->postJson('/oauth/register', [
             'client_name' => 'Test School Agent',
+            'scope' => $scope,
             'redirect_uris' => ['http://localhost:33418/callback'],
         ])->assertCreated()->assertJsonPath('scope', $scope);
     }
 
-    public function test_school_token_exposes_one_read_only_tool_and_cannot_open_finance_server(): void
+    public function test_existing_server_lists_school_tool_and_enforces_scopes_per_call(): void
     {
-        [$user] = $this->household();
-        $this->postJson('/mcp-school', $this->rpc('tools/list'))->assertUnauthorized();
+        [$user, $profile] = $this->household();
+        $this->postJson('/mcp', $this->rpc('tools/list'))->assertUnauthorized();
+
         Passport::actingAs($user, [PassportServiceProvider::SCHOOL_READ_SCOPE]);
-        $this->postJson('/mcp-school', $this->rpc('tools/list'))->assertOk()
-            ->assertJsonCount(1, 'result.tools')
-            ->assertJsonPath('result.tools.0.name', 'list_school_events')
-            ->assertJsonPath('result.tools.0.annotations.readOnlyHint', true);
-        $this->postJson('/mcp', $this->rpc('tools/list'))->assertForbidden();
+        $tools = $this->postJson('/mcp', $this->rpc('tools/list'))->assertOk()->json('result.tools');
+        $school = collect($tools)->firstWhere('name', 'list_school_events');
+        $this->assertTrue($school['annotations']['readOnlyHint'] ?? false);
+
+        $this->postJson('/mcp', $this->rpc('tools/call', [
+            'name' => 'list_transactions', 'arguments' => (object) [],
+        ]))->assertJsonPath('error.message', 'The token does not grant access to this tool.');
+
+        Passport::actingAs($user, [PassportServiceProvider::READ_SCOPE]);
+        $this->postJson('/mcp', $this->rpc('tools/call', [
+            'name' => 'list_school_events', 'arguments' => ['profile_id' => $profile->id],
+        ]))->assertJsonPath('error.message', 'The token does not grant access to this tool.');
     }
 
     public function test_agenda_filters_profile_household_source_and_dates_without_returning_amounts_or_notes(): void
@@ -59,7 +68,7 @@ class LogerSchoolMcpTest extends TestCase
         $this->event($otherUser, $otherProfile, 'Other household event');
 
         Passport::actingAs($user, [PassportServiceProvider::SCHOOL_READ_SCOPE]);
-        $call = fn (int $profileId) => $this->postJson('/mcp-school', $this->rpc('tools/call', [
+        $call = fn (int $profileId) => $this->postJson('/mcp', $this->rpc('tools/call', [
             'name' => 'list_school_events', 'arguments' => ['profile_id' => $profileId, 'days' => 7],
         ]))->assertOk();
         $result = $call($profile->id)->json('result.content.0.text');

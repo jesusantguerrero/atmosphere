@@ -169,11 +169,12 @@ Jesus Guerrero
 - [jesusantguerrero.com](https://jesusantguerrero.com)
 - [@jesusntguerrero](https://twitter.com/jesusntguerrero)
 
-### School agenda MCP
+### School agenda tool
 
-`/mcp-school` is a separate, read-only MCP server. Request only
-`mcp:school-read` when registering/authorizing a client for this resource.
-Do not reuse the financial permission or a transaction-capable credential.
+The existing `/mcp` endpoint exposes `list_school_events`. For an agenda-only
+client, request `mcp:school-read` in OAuth without adding financial scopes.
+The server checks permissions per tool. A school-only token cannot call
+financial tools.
 The `list_school_events` tool requires the Loger profile ID selected by the
 user. It reads the current household's planner entries linked to that
 profile with source `school`. Only titles and dates are returned; planned
