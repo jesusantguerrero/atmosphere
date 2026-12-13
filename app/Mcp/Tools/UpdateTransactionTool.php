@@ -7,6 +7,7 @@ use App\Domains\Transaction\Models\Transaction;
 use App\Domains\Transaction\Services\PayeeResolver;
 use App\Mcp\Concerns\InteractsWithTeam;
 use App\Mcp\TransactionTags;
+use App\Models\Account;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -19,7 +20,7 @@ use Laravel\Mcp\Server\Tool;
 
 #[Title('Update transaction')]
 #[Name('update_transaction')]
-#[Description('Change one transaction of the household: fix its date, description, amount, account, category, payee or notes, set its tags (the full list, replacing the current one; see list_tags), approve a draft from the Bandeja (status verified), or turn a payment into a transfer to another account ("pon el pago de Qik como transferencia a la tarjeta": counter_account_id = the card). Find transaction_id with list_transactions and the other ids with list_accounts_and_categories. Send only the fields that change; the rest keep their value. Before calling, show the user the transaction as it is and as it will be, and wait for their confirmation. A transfer has no category or payee: send counter_account_id null to turn it back into an expense or income. Split transactions cannot be edited here.')]
+#[Description('Change one transaction of the household: fix its date, description, amount, account, category, payee or notes, set its tags (the full list, replacing the current one; see list_tags), approve a draft from the Bandeja (status verified), turn a payment into a transfer to another account ("pon el pago de Qik como transferencia a la tarjeta": counter_account_id = the card), or into a payment into a loan or property account (counter_account_id = the loan; it keeps its budget category and payee, and no longer counts as spending). Find transaction_id with list_transactions and the other ids with list_accounts_and_categories. Send only the fields that change; the rest keep their value. Before calling, show the user the transaction as it is and as it will be, and wait for their confirmation. A transfer between budget accounts has no category or payee: send counter_account_id null to turn it back into an expense or income. Split transactions cannot be edited here.')]
 class UpdateTransactionTool extends Tool
 {
     use InteractsWithTeam;
@@ -65,8 +66,19 @@ class UpdateTransactionTool extends Tool
         }
 
         $accountId = (int) $changes->get('account_id', $transaction->account_id);
-        $isTransfer = $changes->has('counter_account_id') ? $changes->get('counter_account_id') !== null : (bool) $transaction->is_transfer;
+        $counterAccountId = $changes->has('counter_account_id') ? $changes->get('counter_account_id') : $transaction->counter_account_id;
+        $paysIntoTracking = $counterAccountId !== null && Account::query()->where('accounts.team_id', $teamId)->whereKey($counterAccountId)->byDetailTypes(Account::TRACKING_TYPES)->exists();
+        $isTransfer = ! $paysIntoTracking && ($changes->has('counter_account_id') ? $changes->get('counter_account_id') !== null : (bool) $transaction->is_transfer);
         $changesPayee = $changes->has('payee_id') || $changes->has('payee_name');
+
+        if ($paysIntoTracking) {
+            if ((int) $counterAccountId === $accountId) {
+                return Response::error('The counter account must be a different account than the transaction account.');
+            }
+            if (! $changes->get('category_id', $transaction->is_transfer ? null : $transaction->category_id)) {
+                return Response::error('A payment into a loan or property account keeps a budget category (e.g. the loan category): send category_id.');
+            }
+        }
 
         if ($isTransfer) {
             if ($changes->has('category_id') || $changesPayee) {
@@ -78,7 +90,7 @@ class UpdateTransactionTool extends Tool
             }
         }
 
-        $data = DB::transaction(function () use ($request, $transaction, $changes, $teamId, $accountId, $isTransfer, $changesPayee, $updater) {
+        $data = DB::transaction(function () use ($request, $transaction, $changes, $teamId, $accountId, $counterAccountId, $paysIntoTracking, $isTransfer, $changesPayee, $updater) {
             // Saving rebuilds the transaction lines, which carry the tags, so they are put back after it.
             $tagIds = $changes->has('tags')
                 ? TransactionTags::resolveIds($teamId, $request->user()->id, $changes->get('tags'))
@@ -87,6 +99,9 @@ class UpdateTransactionTool extends Tool
             $payeeId = $changes->get('payee_id', $transaction->payee_id);
             if (filled($changes->get('payee_name'))) {
                 $payeeId = PayeeResolver::resolve(['team_id' => $teamId, 'user_id' => $request->user()->id], trim($changes->get('payee_name')))->id;
+            }
+            if ($paysIntoTracking && ! $payeeId) {
+                $payeeId = PayeeResolver::resolve(['team_id' => $teamId, 'user_id' => $request->user()->id], Account::query()->findOrFail($counterAccountId)->name)->id;
             }
 
             $data = [
@@ -98,23 +113,28 @@ class UpdateTransactionTool extends Tool
                 'direction' => $transaction->direction,
                 'status' => $changes->get('status', $transaction->status),
                 'notes' => $changes->get('notes', $transaction->notes),
-                ...($isTransfer ? [
+                ...($paysIntoTracking ? [
+                    'is_transfer' => false,
+                    'counter_account_id' => (int) $counterAccountId,
+                    'category_id' => $changes->get('category_id', $transaction->is_transfer ? null : $transaction->category_id),
+                    'payee_id' => $payeeId,
+                ] : ($isTransfer ? [
                     'is_transfer' => true,
                     'counter_account_id' => (int) $changes->get('counter_account_id', $transaction->counter_account_id),
                     'category_id' => null,
                     'payee_id' => null,
                 ] : [
                     'is_transfer' => false,
-                    'counter_account_id' => $transaction->is_transfer || $changesPayee || ! $payeeId ? null : $transaction->counter_account_id,
+                    'counter_account_id' => $changes->has('counter_account_id') || $transaction->is_transfer || $changesPayee || ! $payeeId ? null : $transaction->counter_account_id,
                     'category_id' => $changes->get('category_id', $transaction->is_transfer ? null : $transaction->category_id),
                     'payee_id' => $payeeId,
-                ]),
+                ])),
             ];
 
             $updater->update($request->user(), $transaction, $data);
             TransactionTags::sync($transaction, $tagIds);
 
-            return $data;
+            return [...$data, 'pays_into_tracking' => $paysIntoTracking];
         });
 
         $transaction = Transaction::query()->with(['account:id,name', 'category:id,name', 'payee:id,name', 'counterAccount:id,name', 'lines.labels:labels.id,labels.name'])->findOrFail($transaction->id);
@@ -122,7 +142,7 @@ class UpdateTransactionTool extends Tool
         return Response::json([
             ...ListTransactionsTool::present($transaction),
             'is_transfer' => (bool) $data['is_transfer'],
-            'counter_account' => $data['is_transfer'] ? $transaction->counterAccount?->name : null,
+            'counter_account' => $data['is_transfer'] || $data['pays_into_tracking'] ? $transaction->counterAccount?->name : null,
             'notes' => $transaction->notes,
         ]);
     }
@@ -139,7 +159,7 @@ class UpdateTransactionTool extends Tool
             'description' => $schema->string()->description('New description.'),
             'total' => $schema->number()->description('New positive amount in the transaction currency.'),
             'account_id' => $schema->integer()->description('Account the money left from or arrived to.'),
-            'counter_account_id' => $schema->integer()->description('Makes it a transfer to this account (e.g. paying a credit card from the bank). null turns a transfer back into an expense or income.'),
+            'counter_account_id' => $schema->integer()->description('Makes it a transfer to this account (e.g. paying a credit card from the bank). A loan or property account instead makes it a payment into that account that keeps its category. null turns it back into a plain expense or income.'),
             'category_id' => $schema->integer()->description('Budget category. null leaves it uncategorized.'),
             'payee_id' => $schema->integer()->description('Existing payee id.'),
             'payee_name' => $schema->string()->description('Payee by name, created if new. Instead of payee_id.'),
