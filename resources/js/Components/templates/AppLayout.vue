@@ -49,11 +49,32 @@
     const navigationPage = usePage()
     const pageProps = navigationPage.props
 
-    const { appMenu, headerMenu, mobileMenu } = useAppMenu(t, pageProps.modules)
+    const { appMenu, headerMenu: memberHeaderMenu, mobileMenu: memberMobileMenu } = useAppMenu(t, pageProps.modules)
     const serverMenu = computed(() => {
         return pageProps.menu
     })
+
+    // A guest gets only what was shared with them: Inicio and each shared profile, like the app's tabs.
+    const isGuest = computed(() => !!(navigationPage.props as any).guest)
+    const guestMenu = computed(() => [
+        { icon: 'fas fa-home', name: 'guestHome', label: t('Home'), to: '/guest', as: Link },
+        ...(((navigationPage.props as any).guest?.grants ?? []) as any[]).map((grant) => ({
+            icon: 'fas fa-user',
+            name: `profile-${grant.profile_id}`,
+            label: grant.name ?? t('Profile'),
+            to: `/loger-profiles/${grant.profile_id}`,
+            as: Link,
+        })),
+    ])
+    const headerMenu = computed(() => isGuest.value
+        ? [{ icon: 'fas fa-user-cog', name: 'account', label: t('My account'), to: '/user/profile', as: Link }]
+        : memberHeaderMenu)
+    const mobileMenu = computed(() => isGuest.value ? guestMenu.value : memberMobileMenu)
+
     const currentMenu = computed(() => {
+        if (isGuest.value) {
+            return guestMenu.value
+        }
         return props.isOnboarding ? [{
             icon: 'home',
             name: 'onboarding',
@@ -191,7 +212,7 @@
 <template>
     <AppProvider>
         <AppShell
-            :hide-tools="hideTools || focusMode"
+            :hide-tools="hideTools || focusMode || isGuest"
             :focus-mode="focusMode"
             :is-expanded="isExpanded"
             :nav-class="[!$slots.header && `${panelShadow} border-b`]"
@@ -213,8 +234,8 @@
                         </div>
 
                         <div class="flex space-x-2 sm:items-center sm:ml-6">
-                            <AppResourceSearch class="mr-2" v-if="!isOnboarding" />
-                            <TransactionAddButton class="hidden mr-4 md:inline-block" v-if="!isOnboarding" />
+                            <AppResourceSearch class="mr-2" v-if="!isOnboarding && !isGuest" />
+                            <TransactionAddButton class="hidden mr-4 md:inline-block" v-if="!isOnboarding && !isGuest" />
                             <!-- <TransactionQuickButton class="hidden mr-4 md:inline-block" v-if="!isOnboarding" /> -->
                             <button
                                 v-if="!isOnboarding"
@@ -227,7 +248,7 @@
                                 <IMdiWeatherSunny v-if="isDark" />
                                 <IMdiWeatherNight v-else />
                             </button>
-                            <PrivacyToggle v-model="isPrivacyMode" v-if="!isOnboarding" />
+                            <PrivacyToggle v-model="isPrivacyMode" v-if="!isOnboarding && !isGuest" />
                             <AppNotificationBell
                                 :notifications="$page.props.unreadNotifications"
                                 @click="router.visit('/notifications')"
@@ -446,11 +467,11 @@
                 >
                     <template #brand>
                         <div class="flex w-full h-full pl-0 mx-auto mb-0" :class="isExpanded ? 'pl-5' :'justify-center'">
-                            <Link href="/dashboard" class="pt-3 mx-auto text-center" v-if="!isExpanded">
+                            <Link :href="isGuest ? '/guest' : '/dashboard'" class="pt-3 mx-auto text-center" v-if="!isExpanded">
                                 <img src="/logotype.svg" alt="Loger" :style="{height: '24px'}" class="mx-auto dark:hidden"/>
                                 <img src="/logotype-dark.svg" alt="Loger" :style="{height: '24px'}" class="mx-auto hidden dark:block"/>
                             </Link>
-                            <Link href="/dashboard" class="mx-auto text-center " v-else>
+                            <Link :href="isGuest ? '/guest' : '/dashboard'" class="mx-auto text-center " v-else>
                                 <AppIcon size="medium"  />
                                 <sup
                                     v-if="$page.props.environment !== 'production'"
@@ -484,11 +505,12 @@
                     <slot />
                 </main>
                 <MobileMenuBar v-if="!focusMode" :menu="mobileMenu" @action="handleActions" />
-                <MobileQuickCapture v-if="showQuickCapture && !focusMode" />
+                <MobileQuickCapture v-if="showQuickCapture && !focusMode && !isGuest" />
             </template>
 
             <template #aside-widget>
                 <FinanceWidget
+                    v-if="!isGuest"
                     v-model:is-expanded="isAsideExpanded"
                     :show-assistant-button="true"
                     :accounts="accounts"

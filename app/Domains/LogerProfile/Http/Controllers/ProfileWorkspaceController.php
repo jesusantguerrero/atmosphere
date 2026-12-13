@@ -6,6 +6,7 @@ use App\Domains\LogerProfile\Models\LogerProfile;
 use App\Domains\LogerProfile\Services\ProfileWorkspaceService;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ProfileWorkspaceRequest;
+use App\Models\TeamMemberGrant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Response;
@@ -23,8 +24,11 @@ class ProfileWorkspaceController extends Controller
     public function show(Request $request, int $profileId): Response
     {
         $profile = $this->profile($request, $profileId);
+        $user = $request->user();
+        $access = ! $user->isGuestOf($user->currentTeam) ? 'owner'
+            : (in_array($profile->id, $user->grantedProfileIds($user->currentTeam, TeamMemberGrant::ACCESS_WRITE), true) ? 'write' : 'read');
 
-        return inertia('LogerProfile/WorkspacePreview', ['profile' => $profile->only(['id', 'name']), 'workspace' => $this->workspace->snapshot($profile)]);
+        return inertia('LogerProfile/WorkspacePreview', ['profile' => $profile->only(['id', 'name']), 'workspace' => $this->snapshotFor($request, $profile), 'access' => $access]);
     }
 
     /**

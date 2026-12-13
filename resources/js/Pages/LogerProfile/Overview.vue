@@ -38,7 +38,7 @@ const dateLabel = (date?: string) =>
 </script>
 <template>
     <AppLayout :title="$t('Profiles')">
-        <template #header><ProfilesPillarNav /></template>
+        <template v-if="!$page.props.guest" #header><ProfilesPillarNav /></template>
         <main
             class="mx-auto mt-12 w-full max-w-7xl px-4 pb-12 pt-6 sm:px-6 lg:px-8"
         >
@@ -52,6 +52,7 @@ const dateLabel = (date?: string) =>
                     </p>
                 </div>
                 <Link
+                    v-if="!$page.props.guest"
                     :href="route('loger-profiles.index')"
                     class="rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white"
                     >Ver perfiles</Link
@@ -66,6 +67,7 @@ const dateLabel = (date?: string) =>
                     seguimientos.
                 </p>
                 <Link
+                    v-if="!$page.props.guest"
                     :href="route('loger-profiles.index')"
                     class="mt-4 inline-block text-primary"
                     >Crear un perfil</Link

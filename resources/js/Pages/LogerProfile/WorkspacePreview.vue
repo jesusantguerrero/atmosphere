@@ -74,7 +74,11 @@ type Workspace = {
 const props = defineProps<{
     profile: { id: number; name: string };
     workspace: Workspace;
+    // owner (a member of the household), or a guest's grant: write edits pages, checks and seguimientos; read only looks.
+    access?: "owner" | "write" | "read";
 }>();
+const isOwner = computed(() => (props.access ?? "owner") === "owner");
+const canEdit = computed(() => props.access !== "read");
 const state = ref<Workspace>(JSON.parse(JSON.stringify(props.workspace)));
 const savedWorkspace = ref<Workspace>(
     JSON.parse(JSON.stringify(props.workspace)),
@@ -257,7 +261,8 @@ const savePage = async (page: ProfilePage) => {
     await persist("patch", `/items/${page.id}`, {
         title: page.title,
         body: page.body,
-        kind: page.kind,
+        // The page type is the owner's; a guest's save leaves it as it is.
+        ...(isOwner.value ? { kind: page.kind } : {}),
         when: page.when || null,
         done: page.done,
     });
@@ -473,10 +478,10 @@ const setTab = (id: string) => {
         :title="profile.name"
         :focus-mode="focusMode && !!selectedStage"
         :hide-tools="!!selectedStage && !toolsVisible"
-        :show-back-button="true"
+        :show-back-button="isOwner"
         @back="router.visit('/loger-profiles')"
     >
-        <template #header><ProfilesPillarNav /></template>
+        <template v-if="isOwner" #header><ProfilesPillarNav /></template>
         <main
             :class="focusMode && selectedStage ? '!mt-0' : ''"
             class="profile-workspace mx-auto mt-12 w-full max-w-[1600px] px-4 pb-8 pt-3 text-body-1 sm:px-6 lg:px-8"
@@ -518,6 +523,7 @@ const setTab = (id: string) => {
                     </div>
                     <div class="min-w-0">
                         <button
+                            v-if="isOwner"
                             class="mb-1 text-xs text-body-1/75 hover:text-primary"
                             @click="router.visit('/loger-profiles')"
                         >
@@ -534,7 +540,7 @@ const setTab = (id: string) => {
                         </p>
                     </div>
                 </div>
-                <div class="flex items-center gap-2">
+                <div v-if="isOwner" class="flex items-center gap-2">
                     <button class="workspace-button" @click="openLinks">
                         <Glyph name="link" />Vincular</button
                     ><button
@@ -630,7 +636,7 @@ const setTab = (id: string) => {
                     <div class="flex shrink-0 items-center gap-3">
                         <div
                             class="flex rounded-lg border border-body-1/10 bg-base-lvl-3 p-1"
-                            v-if="selectedStage"
+                            v-if="selectedStage && isOwner"
                             role="radiogroup"
                             aria-label="Vista del cuaderno"
                         >
@@ -653,7 +659,7 @@ const setTab = (id: string) => {
                             </button>
                         </div>
                         <button
-                            v-if="selectedStage"
+                            v-if="selectedStage && isOwner"
                             class="workspace-button"
                             :disabled="saving"
                             @click="newPage"
@@ -661,7 +667,7 @@ const setTab = (id: string) => {
                             <Glyph name="plus" />Nueva página
                         </button>
                         <button
-                            v-else
+                            v-else-if="!selectedStage && isOwner"
                             class="workspace-button workspace-primary"
                             @click="panel = 'notebook'"
                         >
@@ -713,6 +719,7 @@ const setTab = (id: string) => {
                             </div>
                         </button>
                         <button
+                            v-if="isOwner"
                             class="flex min-h-[180px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-body-1/20 p-5 text-sm text-body-1/75 hover:border-primary hover:text-primary"
                             @click="panel = 'notebook'"
                         >
@@ -784,7 +791,7 @@ const setTab = (id: string) => {
                                         : ''
                                 "
                                 :aria-pressed="editingPage"
-                                :disabled="saving"
+                                :disabled="saving || !canEdit"
                                 :aria-label="
                                     editingPage
                                         ? 'Guardar y leer'
@@ -823,6 +830,7 @@ const setTab = (id: string) => {
                                     @keydown.esc="menuOpen = false"
                                 >
                                     <button
+                                        v-if="isOwner"
                                         class="min-h-[44px] rounded px-2 text-left text-sm hover:bg-body-1/5"
                                         :disabled="saving"
                                         @click="menuOpen = false; newPage()"
@@ -844,7 +852,7 @@ const setTab = (id: string) => {
                                         />Mostrar estadísticas</label
                                     >
                                     <label
-                                        v-if="selectedPage"
+                                        v-if="selectedPage && isOwner"
                                         class="flex flex-col gap-2 text-xs text-body-1/70"
                                         >Tipo de página<select
                                             v-model="selectedPage.kind"
@@ -861,6 +869,7 @@ const setTab = (id: string) => {
                                         </select></label
                                     >
                                     <label
+                                        v-if="isOwner"
                                         class="flex flex-col gap-2 text-xs text-body-1/70"
                                         >Nombre del cuaderno<input
                                             v-model="selectedStage.name"
@@ -952,7 +961,7 @@ const setTab = (id: string) => {
                             ><input
                                 v-model="selectedPage.done"
                                 @change="toggleTask(selectedPage)"
-                                :disabled="saving"
+                                :disabled="saving || !canEdit"
                                 type="checkbox"
                                 class="rounded text-primary focus:ring-primary"
                             />{{
@@ -986,7 +995,7 @@ const setTab = (id: string) => {
                                 class="workspace-input"
                         /></label>
                         <TaskProfileLinks
-                            v-if="selectedPage.kind === 'task'"
+                            v-if="selectedPage.kind === 'task' && isOwner"
                             :task-id="selectedPage.id"
                         />
                         <NotebookReading
@@ -1024,7 +1033,7 @@ const setTab = (id: string) => {
                         <p class="text-sm text-body-1/75">
                             Tu primera página empieza aquí.
                         </p>
-                        <button class="workspace-button" @click="newPage">
+                        <button v-if="isOwner" class="workspace-button" @click="newPage">
                             Nueva página
                         </button>
                     </div>
@@ -1099,6 +1108,7 @@ const setTab = (id: string) => {
                             </button>
                         </div>
                         <button
+                            v-if="isOwner"
                             class="mt-3 w-full rounded-md py-2 text-left text-xs text-body-1/70 hover:text-primary"
                             @click="
                                 stageId = stage.id;
@@ -1204,7 +1214,7 @@ const setTab = (id: string) => {
                                 ><input
                                     v-model="page.done"
                                     @change="toggleTask(page)"
-                                    :disabled="saving"
+                                    :disabled="saving || !canEdit"
                                     type="checkbox"
                                     class="mt-0.5 rounded border-body-1/20 bg-transparent text-primary focus:ring-primary"
                                 /><span
@@ -1215,7 +1225,7 @@ const setTab = (id: string) => {
                                     "
                                     >{{ page.title
                                     }}<a
-                                        v-if="page.source_url"
+                                        v-if="page.source_url && isOwner"
                                         :href="page.source_url"
                                         class="ml-2 inline-block min-h-[24px] text-xs text-primary underline"
                                         >Abrir tarea</a
@@ -1240,6 +1250,7 @@ const setTab = (id: string) => {
                                 </p>
                             </div>
                             <button
+                                v-if="isOwner"
                                 class="text-xs font-medium text-primary"
                                 @click="panel = 'create'"
                             >
@@ -1438,7 +1449,7 @@ const setTab = (id: string) => {
                                     ><input
                                         v-model="item.done"
                                         @change="togglePurchase(item)"
-                                        :disabled="saving"
+                                        :disabled="saving || !canEdit"
                                         type="checkbox"
                                         class="mt-1 rounded text-primary focus:ring-primary"
                                     /><span
@@ -1482,7 +1493,7 @@ const setTab = (id: string) => {
                                 class="workspace-button"
                                 :class="item.checked ? 'text-success' : ''"
                                 @click="registerOccurrence(item)"
-                                :disabled="saving"
+                                :disabled="saving || !canEdit"
                             >
                                 <Glyph name="check" />{{
                                     item.checked
@@ -1510,6 +1521,7 @@ const setTab = (id: string) => {
                             }}
                         </p>
                         <button
+                            v-if="isOwner"
                             class="workspace-button mx-auto mt-4"
                             @click="openLinks"
                         >
@@ -1578,6 +1590,7 @@ const setTab = (id: string) => {
                         ><Glyph name="arrow" />
                     </button>
                     <button
+                        v-if="isOwner"
                         class="mt-5 flex items-center gap-2 text-xs font-medium text-primary"
                         @click="openLinks"
                     >

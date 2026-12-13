@@ -6,19 +6,13 @@
 
         <div class="flex flex-col gap-4 text-sm text-body-1">
             <h1 class="text-lg font-bold text-body">
-                {{ $t('Your access is in the Loger app') }}
+                {{ $t('Nothing has been shared with you yet') }}
             </h1>
             <p>
                 {{ owner
-                    ? $t('{owner} shared part of {household} with you.', { owner, household })
-                    : $t('Part of {household} was shared with you.', { household }) }}
-                {{ $t('Open the Loger app on your phone with this same account to see it.') }}
+                    ? $t('When {owner} shares a profile of {household} with you, it shows up here and in the Loger app.', { owner, household })
+                    : $t('When someone shares a profile of {household} with you, it shows up here and in the Loger app.', { household }) }}
             </p>
-            <ul v-if="profiles.length" class="flex flex-wrap gap-2">
-                <li v-for="profile in profiles" :key="profile" class="rounded-full bg-base-lvl-2 px-3 py-1 font-semibold text-body">
-                    {{ profile }}
-                </li>
-            </ul>
             <div class="mt-2 flex items-center justify-between">
                 <Link :href="route('profile.show')" class="underline hover:text-body">{{ $t('My account') }}</Link>
                 <Link :href="route('logout')" method="post" as="button" class="underline hover:text-body">{{ $t('Log Out') }}</Link>
@@ -35,6 +29,5 @@
     defineProps<{
         household: string
         owner: string | null
-        profiles: string[]
     }>()
 </script>
