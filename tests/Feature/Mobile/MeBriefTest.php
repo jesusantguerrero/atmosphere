@@ -12,6 +12,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Insane\Journal\Models\Core\AccountDetailType;
 use Insane\Journal\Models\Core\Payee;
 use Tests\TestCase;
 
@@ -210,6 +211,29 @@ class MeBriefTest extends TestCase
             ->assertJsonPath('month.prev_month_total', 1000)
             ->assertJsonPath('budget_strain', []);
         $this->assertSame([$food->id], array_column($response->json('categories'), 'id'));
+    }
+
+    public function test_payments_into_a_loan_account_are_not_spending(): void
+    {
+        $food = $this->category('Supermercado');
+        $loanPayments = $this->category('Préstamo vehículo');
+        $loan = Account::create([
+            'team_id' => $this->team->id,
+            'user_id' => $this->user->id,
+            'name' => 'Préstamo BHD',
+            'currency_code' => 'DOP',
+            'account_detail_type_id' => AccountDetailType::where('name', 'loan')->value('id'),
+        ]);
+        $this->expense($food, '2026-11-03', 4000);
+        $this->expense($loanPayments, '2026-11-04', 1000000)->update(['counter_account_id' => $loan->id]);
+        $this->expense($loanPayments, '2026-11-05', 30000);
+
+        $response = $this->as($this->user)->getJson('/api/mobile/me/brief?min_delta=0&min_pct=0')->assertOk();
+
+        $response->assertJsonPath('month.spent_to_date', 34000)
+            ->assertJsonPath('month.projected_total', round(34000 / 9 * 30, 2));
+        $daily = collect($response->json('month.daily_cumulative'))->keyBy('day');
+        $this->assertEquals(4000, $daily[4]['current']);
     }
 
     public function test_never_mixes_another_households_data(): void

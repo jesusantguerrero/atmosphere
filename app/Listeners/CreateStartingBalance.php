@@ -4,6 +4,7 @@ namespace App\Listeners;
 
 use App\Domains\AppCore\Models\Category;
 use App\Domains\Budget\Data\BudgetReservedNames;
+use App\Models\Account;
 use Illuminate\Support\Carbon;
 use Insane\Journal\Events\AccountCreated;
 use Insane\Journal\Models\Core\AccountDetailType;
@@ -39,16 +40,19 @@ class CreateStartingBalance
             ];
 
             $payee = Payee::findOrCreateByName($session, 'Starting Balance', ['is_system' => true]);
-            $amount = $startingBalance * ($account->type ?? 1);
+            // Credit accounts (cards, loans) open owing money whatever sign was typed;
+            // lines carry a positive amount and the direction sets the sign.
+            $balance = (int) ($account->type ?? 1) === -1 ? -abs($startingBalance) : $startingBalance;
+            $amount = abs($balance);
             $categoryGroupId = null;
             $transactionCategoryId = null;
-            $isDeposit = $amount > 0;
+            $isDeposit = $balance > 0;
             // Off-budget tracking accounts (property/loan) must NOT push their
             // opening balance into Ready to Assign; book it as a transfer to the
             // Starting Balance equity account instead (no budget category).
             $isTracking = in_array(
                 optional(AccountDetailType::find($account->account_detail_type_id))->name,
-                \App\Models\Account::TRACKING_TYPES,
+                Account::TRACKING_TYPES,
                 true
             );
             if ($isDeposit && ! $isTracking) {

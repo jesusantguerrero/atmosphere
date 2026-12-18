@@ -7,6 +7,7 @@ use App\Domains\Budget\Models\BudgetMonth;
 use App\Domains\Housing\Models\Occurrence;
 use App\Domains\Transaction\Models\Transaction;
 use App\Domains\Transaction\Services\TransactionService;
+use App\Models\Account;
 use App\Models\Setting;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
@@ -99,7 +100,7 @@ class MeBriefService
     }
 
     /**
-     * @return array{team_id: int, today: Carbon, month: string, baseline_months: list<string>, start: string, end: string, currency_code: string, excluded_category_ids: list<int>, excluded_group_ids: list<int>}
+     * @return array{team_id: int, today: Carbon, month: string, baseline_months: list<string>, start: string, end: string, currency_code: string, excluded_category_ids: list<int>, excluded_group_ids: list<int>, tracking_account_ids: list<int>}
      */
     private function context(int $teamId): array
     {
@@ -117,12 +118,14 @@ class MeBriefService
             'currency_code' => strtoupper(trim((string) ($settings['team_primary_currency_code'] ?? ''))) ?: 'DOP',
             'excluded_category_ids' => array_map('intval', json_decode($settings['insights_excluded_category_ids'] ?? '[]', true) ?: []),
             'excluded_group_ids' => array_map('intval', json_decode($settings['insights_excluded_group_ids'] ?? '[]', true) ?: []),
+            'tracking_account_ids' => Account::query()->where('accounts.team_id', $teamId)->byDetailTypes(Account::TRACKING_TYPES)->pluck('accounts.id')->map(fn ($id) => (int) $id)->all(),
         ];
     }
 
     /**
      * Verified spending joined to its category and group, minus inflow, Ready to
-     * Assign and the Insights exclusions. Same criteria as Insights.
+     * Assign and the Insights exclusions. Same criteria as Insights. Payments into
+     * a loan or property account move money into net worth, so they are not spending.
      */
     private function expenseQuery(array $context, string $start, string $end): Builder
     {
@@ -138,7 +141,10 @@ class MeBriefService
             ->where('categories.name', '!=', BudgetReservedNames::READY_TO_ASSIGN->value)
             ->whereBetween('transactions.date', [$start, $end])
             ->when($context['excluded_category_ids'], fn (Builder $query, array $ids) => $query->whereNotIn('categories.id', $ids))
-            ->when($context['excluded_group_ids'], fn (Builder $query, array $ids) => $query->whereNotIn('categories.parent_id', $ids));
+            ->when($context['excluded_group_ids'], fn (Builder $query, array $ids) => $query->whereNotIn('categories.parent_id', $ids))
+            ->when($context['tracking_account_ids'], fn (Builder $query, array $ids) => $query->where(
+                fn (Builder $query) => $query->whereNull('transactions.counter_account_id')->orWhereNotIn('transactions.counter_account_id', $ids)
+            ));
     }
 
     /**
