@@ -142,6 +142,50 @@ class McpUpdateTransactionTest extends TestCase
         $this->assertSame($other->id, (int) $transfer->category_id);
     }
 
+    public function test_pointing_a_payment_at_a_loan_keeps_its_category_and_pays_the_loan_down(): void
+    {
+        [$user, $team, $account, $group] = $this->makeHousehold();
+        $loan = $this->account($team, $user, 'Préstamo BHD 2220', [
+            'account_detail_type_id' => AccountDetailType::where('name', 'loan')->value('id'),
+            'balance_type' => 'CREDIT',
+            'type' => -1,
+        ]);
+        $loanCategory = $this->category($team, $group, 'Loan vehicle 27th');
+        $payment = $this->transaction($user, $account, [
+            'description' => 'Abono préstamo',
+            'total' => 970000,
+            'payee_id' => Payee::create(['name' => 'BHD', 'team_id' => $team->id, 'user_id' => $user->id])->id,
+            'category_id' => $loanCategory->id,
+        ]);
+
+        $this->server($user)->tool(UpdateTransactionTool::class, ['transaction_id' => $payment->id, 'counter_account_id' => $loan->id])
+            ->assertOk()
+            ->assertSee(['"is_transfer":false', '"counter_account":"Préstamo BHD 2220"', '"category":"Loan vehicle 27th"', '"payee":"BHD"']);
+
+        $payment->refresh();
+        $this->assertFalse((bool) $payment->is_transfer);
+        $this->assertSame($loan->id, (int) $payment->counter_account_id);
+        $this->assertSame($loanCategory->id, (int) $payment->category_id);
+        $this->assertSame($loanCategory->id, (int) $this->anchorLine($payment)->category_id);
+        $this->assertEqualsWithDelta(970000, (float) $loan->fresh()->balance, 0.001);
+
+        $this->server($user)->tool(UpdateTransactionTool::class, ['transaction_id' => $payment->id, 'counter_account_id' => null])
+            ->assertOk()
+            ->assertSee(['"counter_account":null', '"category":"Loan vehicle 27th"']);
+        $this->assertNotSame($loan->id, (int) $payment->fresh()->counter_account_id);
+        $this->assertEqualsWithDelta(0, (float) $loan->fresh()->balance, 0.001);
+    }
+
+    public function test_a_loan_payment_needs_a_category(): void
+    {
+        [$user, $team, $account] = $this->makeHousehold();
+        $loan = $this->account($team, $user, 'Préstamo BHD 2220', ['account_detail_type_id' => AccountDetailType::where('name', 'loan')->value('id')]);
+        $transfer = $this->transaction($user, $account, ['is_transfer' => true, 'counter_account_id' => $loan->id]);
+
+        $this->server($user)->tool(UpdateTransactionTool::class, ['transaction_id' => $transfer->id, 'counter_account_id' => $loan->id])
+            ->assertHasErrors(['keeps a budget category']);
+    }
+
     public function test_it_refuses_another_households_transaction_account_or_category(): void
     {
         [$user, $team, $account, $group] = $this->makeHousehold();
