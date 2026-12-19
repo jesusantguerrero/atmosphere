@@ -15,7 +15,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Title('Budget')]
 #[Name('get_budget')]
-#[Description('The zero-based budget of a month like the Budget screen: ready_to_assign (income not yet given a job) and, per group and category, assigned (money given to it this month), activity (negative = spent) and available (what is left, rollover included), plus its target if it has one. Use it before assign_budget or move_budget to find category ids and see what each holds. group or category_id only narrow the groups listed; ready_to_assign is always the whole month.')]
+#[Description('The zero-based budget of a month like the Budget screen: ready_to_assign (income not yet given a job) and, per group and category, assigned (money given to it this month), activity (negative = spent) and available (what is left, rollover included), plus its target if it has one: the target amount is per its frequency, so a weekly target of 5,500 means 5,500 every week, not per month. Use it before assign_budget or move_budget to find category ids and see what each holds. group or category_id only narrow the groups listed; ready_to_assign is always the whole month.')]
 #[IsReadOnly]
 class GetBudgetTool extends Tool
 {
@@ -43,7 +43,11 @@ class GetBudgetTool extends Tool
                         'category_id' => $category->id,
                         'name' => $category->name,
                         ...$budget->figures($category, $month),
-                        'target' => $category->budget ? ['type' => $category->budget->target_type, 'amount' => (float) $category->budget->amount] : null,
+                        'target' => $category->budget ? [
+                            'type' => $category->budget->target_type,
+                            'amount' => (float) $category->budget->amount,
+                            'frequency' => $category->budget->frequency ? strtolower($category->budget->frequency) : null,
+                        ] : null,
                     ])->values(),
             ])
             ->filter(fn (array $group) => $group['categories']->isNotEmpty())

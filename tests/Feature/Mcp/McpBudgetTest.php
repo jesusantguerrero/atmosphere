@@ -5,6 +5,7 @@ namespace Tests\Feature\Mcp;
 use App\Domains\AppCore\Models\Category;
 use App\Domains\Budget\Data\BudgetAssignData;
 use App\Domains\Budget\Models\BudgetMonth;
+use App\Domains\Budget\Models\BudgetTarget;
 use App\Domains\Budget\Services\BudgetMovementService;
 use App\Domains\Budget\Services\BudgetRolloverService;
 use App\Domains\Journal\Actions\AccountDetailTypesCreate;
@@ -93,6 +94,17 @@ class McpBudgetTest extends TestCase
         $narrowed = $this->read(GetBudgetTool::class, ['group' => 'casa', 'category_id' => $this->loan->id]);
         $this->assertSame([$this->loan->id], collect($narrowed['groups'])->flatMap(fn ($group) => $group['categories'])->pluck('category_id')->all());
         $this->assertEquals(70000, $narrowed['ready_to_assign']);
+    }
+
+    public function test_get_budget_tells_how_often_each_target_repeats(): void
+    {
+        BudgetTarget::create(['team_id' => $this->team->id, 'user_id' => $this->user->id, 'category_id' => $this->rent->id, 'target_type' => BudgetTarget::TYPE_SPENDING, 'amount' => 5500, 'frequency' => 'WEEKLY']);
+
+        $payload = $this->read(GetBudgetTool::class, ['month' => '2026-11']);
+        $categories = collect($payload['groups'])->flatMap(fn ($group) => $group['categories']);
+
+        $this->assertSame(['type' => BudgetTarget::TYPE_SPENDING, 'amount' => 5500, 'frequency' => 'weekly'], $categories->firstWhere('category_id', $this->rent->id)['target']);
+        $this->assertNull($categories->firstWhere('category_id', $this->loan->id)['target']);
     }
 
     public function test_assign_budget_sets_the_category_total_and_lowers_ready_to_assign(): void
