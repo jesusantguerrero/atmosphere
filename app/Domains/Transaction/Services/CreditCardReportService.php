@@ -18,11 +18,19 @@ class CreditCardReportService
 {
     const REPORT_CACHE_TTL_SECONDS = 600;
 
+    private const BALANCE_CORRECTIONS = ['Loger adjustment', 'Starting Balance'];
+
     private function reportCacheKey(string $method, array $parts): string
     {
         return 'cc_report:'.$method.':'.md5(json_encode($parts));
     }
 
+    /**
+     * Charges and credits of each card between two cuts. Credits (cashback, refunds sent to
+     * Ready to Assign) run from the day after the previous cut through the cut day, so one
+     * dated on the cut belongs only to the statement closing that day. Payments and balance
+     * corrections are not credits.
+     */
     public function creditCardCycleByAccount($teamId, $date, $monthsBack = 1, $creditCardId = null, $asToday = null)
     {
         $endCycleDate = Carbon::createFromFormat('Y-m-d', $date)->startOfMonth()->subMonth($monthsBack)->format('Y-m-d');
@@ -42,7 +50,7 @@ class CreditCardReportService
             ]))
             ->selectRaw("
                 ABS(COALESCE(SUM(CASE WHEN tl.type = -1 THEN tl.amount * tl.type ELSE 0 END), 0)) AS subtotal,
-                ABS(COALESCE(SUM(tl.amount * tl.type), 0)) AS total,
+                GREATEST(0, -COALESCE(SUM(tl.amount * tl.type), 0)) AS total,
                 ABS(COALESCE(SUM(CASE WHEN tl.type = 1 THEN tl.amount * tl.type ELSE 0 END), 0)) AS discount,
                 a.name,
                 a.id,
@@ -57,16 +65,29 @@ class CreditCardReportService
             ->leftJoin(DB::raw('transaction_lines tl'), fn ($q) => $q->on('a.id', 'tl.account_id')
                 ->whereRaw('(tl.type = ? or tl.category_id  = ?)', [-1, $readyToAssign->id])
             )
-            ->when($creditCardId, fn ($q) => $q->where('account_id', $creditCardId))
-            ->whereRaw("(tl.date >= DATE_ADD(DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))), INTERVAL a.credit_cut_day_inclusive DAY) and tl.type = -1
-            AND
-                tl.date < DATE_ADD(DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))), INTERVAL a.credit_cut_day_inclusive DAY)
+            ->when($creditCardId, fn ($q) => $q->where('a.id', $creditCardId))
+            ->where(fn ($query) => $query
+                ->whereRaw("(tl.type = -1
+                    AND tl.date >= DATE_ADD(DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))), INTERVAL a.credit_cut_day_inclusive DAY)
+                    AND tl.date < DATE_ADD(DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))), INTERVAL a.credit_cut_day_inclusive DAY)
+                )", [$startCycleDate, $endCycleDate])
+                ->orWhere(fn ($credits) => $credits
+                    ->whereRaw("(tl.type = 1
+                        AND tl.date > DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0')))
+                        AND tl.date <= DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0')))
+                    )", [$startCycleDate, $endCycleDate])
+                    ->whereNotExists(fn ($excluded) => $excluded
+                        ->from('transactions as t')
+                        ->leftJoin('payees as p', 'p.id', 't.payee_id')
+                        ->whereColumn('t.id', 'tl.transaction_id')
+                        ->where(fn ($reason) => $reason
+                            ->where('t.is_transfer', true)
+                            ->orWhereIn('t.description', self::BALANCE_CORRECTIONS)
+                            ->orWhereIn('p.name', self::BALANCE_CORRECTIONS)
+                        )
+                    )
+                )
             )
-            OR tl.date = DATE_FORMAT(?, CONCAT('%Y-%m-', LPAD(a.credit_closing_day, 2, '0'))) AND tl.type = 1", [
-                $startCycleDate,
-                $endCycleDate,
-                $endCycleDate,
-            ])
             ->groupBy('a.id')
             ->get();
     }
@@ -318,7 +339,6 @@ class CreditCardReportService
                     'start_at' => $creditCardAccount->from,
                     'end_at' => $creditCardAccount->until,
                 ], [
-                    'minimum_payment' => $creditCardAccount->total,
                     'debt' => $creditCardAccount->total,
                     'subtotal' => $creditCardAccount->subtotal,
                     'discounts' => $creditCardAccount->discount,
